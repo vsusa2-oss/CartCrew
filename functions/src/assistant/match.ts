@@ -41,7 +41,7 @@ const GENERIC: Record<string, RegExp> = {
   pharmacy: /pharmacy|drugstore|chemist/, chemist: /pharmacy|drugstore|chemist/, drugstore: /pharmacy|drugstore|chemist/,
 };
 
-export type StoreRow = { id: string; name: string; category?: string; distanceMeters?: number };
+export type StoreRow = { id: string; name: string; category?: string; distanceMeters?: number; away?: boolean };
 
 /** Same letters first ("heb"), then an alias or a brand prefix ("cvs" → "CVS Pharmacy"), then a kind of store, then word overlap. */
 export function pickStore(query: string, stores: StoreRow[]): Pick<StoreRow> {

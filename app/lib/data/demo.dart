@@ -84,10 +84,10 @@ class DemoApi implements Api {
   Future<void> createHousehold({required String name, required Country country, required String postalCode, String? address, String? photoUrl}) async {
     final hid = 'home${_n++}', home = _home(hid);
     final user = (await db.doc('users/$_uid').get()).data()!;
-    await home.set({'name': name, 'country': country.code, 'postalCode': postalCode, 'address': address, 'photoUrl': photoUrl, 'backupCode': 'K7M2QX', 'createdBy': _uid, 'plan': 'free'});
+    await home.set({'name': name, 'country': country.code, 'postalCode': postalCode, 'area': '${country.code}_$postalCode', 'address': address, 'photoUrl': photoUrl, 'backupCode': 'K7M2QX', 'createdBy': _uid, 'plan': 'free'});
     await home.collection('stores').doc(anyStoreId).set({'name': 'Any store', 'category': 'any', 'source': 'custom', 'openCount': 0});
     await home.collection('members').doc(_uid).set({'role': 'ADMIN', 'displayName': user['displayName'], 'phoneMasked': '', 'joinedAt': Timestamp.now(), 'lastActiveAt': Timestamp.now()});
-    await db.doc('users/$_uid').update({'householdId': hid});
+    await db.doc('users/$_uid').update({'householdId': hid, 'homeIds': {...Profile.fromDoc(await db.doc('users/$_uid').get()).homeIds, hid}.toList()});
     watchForActivity(hid);
   }
 
@@ -143,21 +143,32 @@ class DemoApi implements Api {
     final ref = _home(hid).collection('members').doc(uid);
     if (action != 'remove') return ref.update({'role': action == 'promote' ? 'ADMIN' : 'MEMBER'});
     await ref.delete();
-    if (uid == _uid) await db.doc('users/$uid').update({'householdId': null});
+    if (uid != _uid) return;
+    final left = Profile.fromDoc(await db.doc('users/$uid').get()).homeIds.difference({hid}).toList();
+    await db.doc('users/$uid').update({'householdId': left.firstOrNull, 'homeIds': left});
   }
 
   @override
   Future<void> deleteAccount() => db.doc('users/$_uid').delete();
 
   @override
-  Future<List<NearbyStore>> nearbyStores({required Country country, String? postalCode, double? lat, double? lng}) async => [
+  Future<List<NearbyStore>> nearbyStores({required Country country, String? postalCode, double? lat, double? lng}) async {
+    // The same as the server's followHome, but by country alone.
+    final home = _home((await db.doc('users/$_uid').get()).data()!['householdId'] as String);
+    for (final s in (await home.collection('stores').get()).docs) {
+      final its = s.data()['country'] ?? (s.id.startsWith('demo_') ? s.id.split('_')[1] : 'US');
+      if (s.id != anyStoreId) await s.reference.update({'country': its, 'away': its != country.code});
+    }
+    if (postalCode != null) await home.update({'area': '${country.code}_$postalCode'});
+    return [
     for (final (i, name) in switch (country) {
       Country.us => ['Walgreens', 'Walmart Supercenter', 'Home Depot', 'Lowe\'s'],
       Country.gb => ['Tesco Express', 'Boots', 'Sainsbury\'s', 'B&Q'],
       Country.india => ['Apollo Pharmacy', 'DMart', 'Reliance Fresh', 'Nilgiris'],
     }.indexed)
-      NearbyStore.fromJson({'placeId': 'demo_$i', 'name': name, 'source': 'custom', 'distanceMeters': 1900 + 2300 * i, 'lat': 30.5, 'lng': -97.8}),
-  ];
+      NearbyStore.fromJson({'placeId': 'demo_${country.code}_$i', 'name': name, 'source': 'custom', 'distanceMeters': 1900 + 2300 * i, 'lat': 30.5, 'lng': -97.8}),
+    ];
+  }
 
   /// A few fixed answers. The real app asks Gemini on the server.
   @override
@@ -202,7 +213,7 @@ Future<void> seedSample(FakeFirebaseFirestore db) async {
   final now = DateTime.now(), home = db.doc('households/sample');
   Timestamp at(Duration ago) => Timestamp.fromDate(now.subtract(ago));
   await db.doc('users/rohan').set({'displayName': 'Rohan', 'phoneE164': sampleAccount.phone, 'householdId': 'sample'});
-  await home.set({'name': 'The Sharma Home', 'country': 'US', 'postalCode': '78641', 'backupCode': 'K7M2QX', 'createdBy': 'rohan', 'plan': 'free'});
+  await home.set({'name': 'The Sharma Home', 'country': 'US', 'postalCode': '78641', 'area': 'US_78641', 'backupCode': 'K7M2QX', 'createdBy': 'rohan', 'plan': 'free'});
   for (final (uid, name, role, phone, ago) in [
     ('rohan', 'Rohan', 'ADMIN', '+1 •••-•••-0123', Duration.zero),
     ('priya', 'Priya', 'ADMIN', '+1 •••-•••-4821', const Duration(minutes: 12)),

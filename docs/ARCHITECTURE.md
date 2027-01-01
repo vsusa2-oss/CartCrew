@@ -85,7 +85,7 @@ Boxes marked "off until set up" are built but not in use.
 | Callable functions | Anything a phone must not do alone: create homes, invite, join, change roles, delete accounts | `functions/src/households.ts` | Yes |
 | `planItems` | Turns a dish or spoken sentence into items, likely stores and a question when unclear | `functions/src/plan.ts` | For dishes and checks |
 | `findPictures` | Finds a generic photo for each product, such as a bowl of rice, and keeps a copy | `functions/src/pictures.ts` | For pictures |
-| `getNearbyStores` | Finds stores near a postal code or a rounded location | `functions/src/stores.ts` | For store search |
+| `getNearbyStores` | Finds stores near a postal code or a rounded location. After a home changes its address, it measures the home's stores again and marks those left behind, over 50 km away or in another country, so nothing offers them | `functions/src/stores.ts` | For store search |
 | Assistant gateway | Lets Gemini, Claude and ChatGPT use the list after someone approves them | `functions/src/assistant/` | For assistants |
 | Background functions | Activity feed, item counts, batched notifications, expired invites | `functions/src/activity.ts`, `households.ts` | Yes |
 | Secret Manager | Keeps the phone salt, the Android signing key and optional service keys | made by `scripts/` | Yes |
@@ -99,7 +99,7 @@ Boxes marked "off until set up" are built but not in use.
 | App | Firestore | HTTPS, encrypted stream | Firebase ID token, then security rules |
 | App | Storage | HTTPS | Firebase ID token, then storage rules |
 | App | Callable functions | HTTPS | Firebase ID token, then checks in the function |
-| Assistant | Gateway (`/mcp`, `/v1`) | HTTPS | OAuth access token, one hour, one home |
+| Assistant | Gateway (`/mcp`, `/v1`) | HTTPS | OAuth access token, one hour, for the home the person has open |
 | Functions | Firestore, Storage, Messaging, Gemini | Google's network | The functions' own service account, no key file |
 | Functions | OpenStreetMap | HTTPS | None. Only an area is sent |
 | Functions | Wikipedia | HTTPS | None. Only article titles are sent |
@@ -245,7 +245,8 @@ erDiagram
   USERS {
     string displayName
     string phoneE164 "only its owner can read it"
-    string householdId "set by the server"
+    string householdId "the home that is open"
+    array homeIds "every home, set by the server"
     array fcmTokens "notification addresses"
   }
   HOUSEHOLDS {

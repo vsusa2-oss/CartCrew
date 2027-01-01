@@ -50,7 +50,7 @@ class StoresTab extends StatelessWidget {
         ),
         if (linked.isEmpty) assistants,
         if (stores.isEmpty)
-          EmptyState(icon: Icons.shopping_basket_outlined, title: 'All stocked up — tap + to add an item', action: app.stores.length < 2 ? 'Find stores near you' : null, onAction: () => pickStore(context))
+          EmptyState(icon: Icons.shopping_basket_outlined, title: 'All stocked up — tap + to add an item', action: app.localStores.length < 2 ? 'Find stores near you' : null, onAction: () => pickStore(context))
         else
           for (final s in stores) Padding(padding: const EdgeInsets.fromLTRB(16, 0, 16, 12), child: _StoreCard(s)),
         if (linked.isNotEmpty) assistants,

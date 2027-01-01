@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { FieldValue, HttpsError, Timestamp, db, household, normalize, rateLimit, sha256, MINUTE, DAY } from "../common.js";
 import { addLog, transition } from "../activity.js";
-import { lookupStores, mixed } from "../stores.js";
+import { followHome, lookupStores, mixed } from "../stores.js";
 import { MAYBE, MATCH, pick, pickStore, similarity, type StoreRow } from "./match.js";
 
 export type Scope = "items:read" | "items:write" | "stock:read" | "stores:read";
@@ -40,11 +40,17 @@ type Stock = { id: string; name: string; category: string; preferredStoreId: str
 class Home {
   private constructor(readonly ctx: Ctx, readonly data: FirebaseFirestore.DocumentData, readonly stores: StoreRow[], readonly names: Map<string, string>) {}
   static async load(ctx: Ctx): Promise<Home> {
-    const h = household(ctx.hid);
-    const [doc, stores, members] = await Promise.all([h.get(), h.collection("stores").get(), h.collection("members").get()]);
+    const h = household(ctx.hid), doc = await h.get();
+    // Only after an address change. A slow search finishes by itself and is ready for the next request.
+    if (doc.exists && doc.get("area") !== `${doc.get("country")}_${doc.get("postalCode")}`) {
+      await Promise.race([new Promise((done) => setTimeout(done, 6000)), followHome(ctx.hid, ctx.uid).catch(() => {})]);
+    }
+    const [stores, members] = await Promise.all([h.collection("stores").get(), h.collection("members").get()]);
     if (!doc.exists || !members.docs.some((m) => m.id === ctx.uid)) throw new ToolError("HOUSEHOLD_ACCESS_DENIED", "You no longer have access to this home.");
     return new Home(ctx, doc.data()!, stores.docs.map((d) => ({ ...(d.data() as Omit<StoreRow, "id">), id: d.id })), new Map(members.docs.map((m) => [m.id, m.get("displayName")])));
   }
+  /** Stores near the home's present address, for anything new. */
+  get local() { return this.stores.filter((s) => !s.away); }
   get ref() { return household(this.ctx.hid); }
   who = (uid?: string | null) => (uid === this.ctx.uid ? "you" : uid === "deleted" ? "a deleted member" : this.names.get(uid ?? "") ?? "a former member");
   storeName = (id: string) => this.stores.find((s) => s.id === id)?.name ?? (id === "any" ? "Any store" : "a store");
@@ -61,11 +67,11 @@ class Home {
     id: i.id, name: i.name, store: this.storeName(i.storeId), status: i.status, ...(i.qty ? { qty: i.qty } : {}), ...(i.notes ? { notes: i.notes } : {}),
     category: i.category, addedBy: this.who(i.addedBy), ...(i.boughtBy ? { boughtBy: this.who(i.boughtBy), boughtAt: this.day(i.boughtAt) } : {}),
   });
-  findStore(name: string): StoreRow {
-    const p = pickStore(name, this.stores);
+  findStore(name: string, among = this.stores): StoreRow {
+    const p = pickStore(name, among);
     if (p.kind === "one") return p.value;
     throw new ToolError("STORE_NOT_FOUND", p.kind === "many" ? `Which store: ${p.values.map((s) => s.name).join(", ")}?` : `There is no store called ${name} at home.`, {
-      options: (p.kind === "many" ? p.values : this.stores.filter((s) => s.id !== "any")).map((s) => s.name).slice(0, 20),
+      options: (p.kind === "many" ? p.values : this.local.filter((s) => s.id !== "any")).map((s) => s.name).slice(0, 20),
     });
   }
   async findItem(query: string, statuses: readonly string[], storeName?: string): Promise<Row> {
@@ -119,15 +125,15 @@ export const TOOLS = {
       const batch = db.batch(), added: unknown[] = [], warnings: Record<string, unknown>[] = [], seen = [...open], said: string[] = [], heads: string[] = [];
       for (const i of a.items) {
         const wanted = i.store ?? "any";
-        let at = pickStore(wanted, h.stores);
+        let at = pickStore(wanted, h.local);
         if (at.kind === "none" && a.createMissingStores) {
           const ref = h.ref.collection("stores").doc();
-          batch.create(ref, { name: wanted, category: "store", source: "custom", openCount: 0 });
+          batch.create(ref, { name: wanted, category: "store", source: "custom", country: h.data.country, openCount: 0 });
           const made = { id: ref.id, name: wanted };
           h.stores.push(made);
           at = { kind: "one", value: made };
         }
-        const target = at.kind === "one" ? at.value : h.findStore(wanted);
+        const target = at.kind === "one" ? at.value : h.findStore(wanted, h.local);
         const dup = seen.find((o) => similarity(i.name, o.name) >= MATCH);
         const have = stock.find((s) => s.inStock && similarity(i.name, s.name) >= MATCH);
         if (!a.forceAdd && dup) {
@@ -201,7 +207,7 @@ export const TOOLS = {
     async run(h, a) {
       const i = await h.findItem(a.item, ["TO_BUY"], a.store);
       await h.move(i, "NOT_AVAILABLE", { note: a.note });
-      const alternatives = h.stores.filter((s) => s.id !== "any" && s.id !== i.storeId).sort((x, y) => (x.distanceMeters ?? Infinity) - (y.distanceMeters ?? Infinity)).slice(0, 3).map((s) => s.name);
+      const alternatives = h.local.filter((s) => s.id !== "any" && s.id !== i.storeId).sort((x, y) => (x.distanceMeters ?? Infinity) - (y.distanceMeters ?? Infinity)).slice(0, 3).map((s) => s.name);
       return { item: { ...h.view(i), status: "NOT_AVAILABLE" }, alternatives, spoken: `Flagged ${i.name} as unavailable at ${h.storeName(i.storeId)}.${alternatives.length ? ` Move it to ${alternatives.join(" or ")}?` : ""}` };
     },
   }),
@@ -209,7 +215,7 @@ export const TOOLS = {
     title: "Move to another store", scope: "items:write", description: "Move an open or unavailable item to another store's list.",
     input: { item, toStore: store, fromStore: store.optional(), ...write },
     async run(h, a) {
-      const to = h.findStore(a.toStore);
+      const to = h.findStore(a.toStore, h.local);
       const i = await h.findItem(a.item, ["TO_BUY", "NOT_AVAILABLE"], a.fromStore);
       if (i.status === "NOT_AVAILABLE") await h.move(i, "TO_BUY", { storeId: to.id });
       else await h.ref.collection("items").doc(i.id).update({ storeId: to.id, ...h.stamp() });
@@ -237,7 +243,7 @@ export const TOOLS = {
       const p = stock.some((s) => s.id === a.item) ? { kind: "one" as const, value: stock.find((s) => s.id === a.item)! } : pick(a.item, stock, (s) => s.name);
       if (p.kind === "many") throw new ToolError("ITEM_AMBIGUOUS", `Did you mean ${p.values.map((s) => s.name).join(", or ")}?`, { options: p.values.map((s) => ({ id: s.id, name: s.name })) });
       if (p.kind === "none") throw new ToolError("ITEM_NOT_FOUND", `${a.item} isn't in Home Stock.`);
-      const s = p.value, storeId = a.store ? h.findStore(a.store).id : s.preferredStoreId, ref = h.ref.collection("items").doc(), sref = h.ref.collection("homeStock").doc(s.id);
+      const s = p.value, storeId = a.store ? h.findStore(a.store, h.local).id : h.local.some((x) => x.id === s.preferredStoreId) ? s.preferredStoreId : "any", ref = h.ref.collection("items").doc(), sref = h.ref.collection("homeStock").doc(s.id);
       const doc = h.newItem({ name: s.name, storeId, category: s.category });
       await db.runTransaction(async (tx) => {
         if ((await tx.get(sref)).get("inStock") !== true) throw new ToolError("SYNC_CONFLICT", `${s.name} is already back on the list.`);
@@ -277,7 +283,7 @@ export const TOOLS = {
     async run(h, a) {
       const r = await lookupStores(h.ctx.uid, { country: h.data.country, postalCode: h.data.postalCode, radiusMeters: a.radiusMeters }, mixed);
       const stores = r.stores.slice(0, 40).map(({ name, category: c, distanceMeters }) => ({ name, category: c, distanceMeters }));
-      return { homeStores: h.stores.filter((s) => s.id !== "any").map((s) => s.name), stores, spoken: stores.length ? `Nearby: ${list(stores.slice(0, 5).map((s) => s.name))}.` : "I found no stores nearby." };
+      return { homeStores: h.local.filter((s) => s.id !== "any").map((s) => s.name), stores, spoken: stores.length ? `Nearby: ${list(stores.slice(0, 5).map((s) => s.name))}.` : "I found no stores nearby." };
     },
   }),
   get_recent_activity: tool({
@@ -310,7 +316,7 @@ export async function callTool(ctx: Ctx, name: string, args: unknown): Promise<O
     if (!parsed.success) throw new ToolError("VALIDATION_ERROR", parsed.error.issues.map((i) => `${i.path.join(".") || "input"}: ${i.message}`).join("; "));
     const home = await Home.load(ctx);
     const { idempotencyKey, ...input } = parsed.data as Record<string, unknown> & { idempotencyKey?: string };
-    const run = () => t.run(home, input);
+    const run = async () => ({ ...(await t.run(home, input)), home: home.data.name as string });
     return idempotencyKey && !t.readOnly ? await once(ctx, name, idempotencyKey, input, run) : await run();
   } catch (e) {
     if (e instanceof HttpsError) {

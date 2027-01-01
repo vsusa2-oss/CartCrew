@@ -1,6 +1,6 @@
 import { logger } from "firebase-functions";
 import { onCall } from "firebase-functions/v2/https";
-import { DAY, HOUR, HttpsError, PLACES_API_KEY, Timestamp, db, optional, rateLimit, requireUid } from "./common.js";
+import { DAY, HOUR, HttpsError, PLACES_API_KEY, Timestamp, db, household, optional, rateLimit, requireUid } from "./common.js";
 import { requirePostal } from "./households.js";
 
 type Store = { placeId: string; name: string; category: string; source: "places" | "osm"; lat: number; lng: number };
@@ -47,13 +47,17 @@ async function fromOsm(where: Point | null, country: string, postal: string, rad
     if (!hit) throw new HttpsError("invalid-argument", "We couldn't find that postal code.");
     center = { lat: Number(hit.lat), lng: Number(hit.lon) };
   }
-  const near = `(around:${radius},${center.lat},${center.lng})`;
-  const query = `[out:json][timeout:10];(nwr["shop"~"^(supermarket|convenience|wholesale|chemist|department_store|clothes|hardware|doityourself|greengrocer|general|variety_store|shoes|electronics|butcher|bakery|sports|pet|baby_goods)$"]["name"]${near};nwr["amenity"="pharmacy"]["name"]${near};);out center 600;`;
+  const shops = (r: number) => {
+    const near = `(around:${r},${center!.lat},${center!.lng})`;
+  return `(nwr["shop"~"^(supermarket|convenience|wholesale|chemist|department_store|clothes|hardware|doityourself|greengrocer|general|variety_store|shoes|electronics|butcher|bakery|sports|pet|baby_goods)$"]["name"]${near};nwr["amenity"="pharmacy"]["name"]${near};);out center 800;`;
+  };
+  // Results come in no useful order and are cut off, so a busy city needs its closest streets asked for by themselves.
+  const query = `[out:json][timeout:10];${radius > 3000 ? shops(3000) : ""}${shops(radius)}`;
   const r = await json("https://overpass-api.de/api/interpreter", { method: "POST", headers: UA, body: new URLSearchParams({ data: query }) });
   return {
     center,
-    stores: (r.elements ?? []).map((e: any) => ({
-      placeId: `osm_${e.type}_${e.id}`, name: e.tags.name, category: e.tags.shop ?? "pharmacy", source: "osm",
+    stores: [...new Map<string, any>((r.elements ?? []).map((e: any) => [`${e.type}${e.id}`, e] as const)).values()].map((e: any) => ({
+      placeId: `osm_${e.type}_${e.id}`, name: e.tags.name, category: e.tags.shop ?? "pharmacy", source: "osm" as const,
       lat: e.lat ?? e.center?.lat, lng: e.lon ?? e.center?.lon,
     })).filter((s: Store) => s.lat != null && s.lng != null),
   };
@@ -65,7 +69,46 @@ export function metersBetween(a: Point, b: Point): number {
   return Math.round(2 * 6_371_000 * Math.asin(Math.sqrt(h)));
 }
 
-export const getNearbyStores = onCall({ secrets: [PLACES_API_KEY] }, (req) => lookupStores(requireUid(req), req.data ?? {}));
+export const getNearbyStores = onCall({ secrets: [PLACES_API_KEY] }, async (req) => {
+  const uid = requireUid(req), found = await lookupStores(uid, req.data ?? {});
+  const hid = (await db.doc(`users/${uid}`).get()).get("householdId") as string | undefined;
+  if (hid) await followHome(hid, uid).catch((e) => logger.warn("Stores didn't follow the home", { error: String(e) }));
+  return found;
+});
+
+const AWAY = 50_000;
+/** Good enough to tell the three supported countries apart. */
+const countryAt = (lng: number) => (lng < -30 ? "US" : lng > 60 ? "IN" : "GB");
+
+/**
+ * After a home changes its address: measures its stores from the new place, and marks those left behind as `away`
+ * so that nothing offers them any more. They are kept, because items can still be on their lists, and come back if the home does.
+ */
+export async function followHome(hid: string, uid: string) {
+  const ref = household(hid), home = await ref.get();
+  const { country, postalCode, area } = home.data() ?? {};
+  const now = `${country}_${postalCode}`;
+  if (!home.exists || area === now) return;
+  const { center } = await lookupStores(uid, { country, postalCode, radiusMeters: 12_000 });
+  await db.runTransaction(async (tx) => {
+    const [fresh, all] = await Promise.all([tx.get(ref), tx.get(ref.collection("stores"))]);
+    if (`${fresh.get("country")}_${fresh.get("postalCode")}` !== now) return; // moved again meanwhile
+    const stores = all.docs.filter((d) => d.id !== "any");
+    // Typed names carry no place. Older ones don't say their country either, so they get the one the home came from.
+    const first = stores.filter((d) => d.get("lng") != null).sort((a, b) => a.createTime.toMillis() - b.createTime.toMillis())[0];
+    const from = area ? String(area).slice(0, 2) : first ? countryAt(first.get("lng")) : country;
+    for (const d of stores) {
+      if (d.get("lat") != null && d.get("lng") != null) {
+        const distanceMeters = metersBetween(center, { lat: d.get("lat"), lng: d.get("lng") });
+        tx.update(d.ref, { distanceMeters, away: distanceMeters > AWAY });
+      } else {
+        const its = d.get("country") ?? from;
+        tx.update(d.ref, { country: its, away: its !== country });
+      }
+    }
+    tx.update(ref, { area: now });
+  });
+}
 
 type Near = Store & { distanceMeters: number };
 const nearest = (stores: Near[]) => stores.slice(0, 40);
@@ -98,7 +141,7 @@ export async function lookupStores(uid: string, data: Record<string, any>, choos
   const place = where ? `GPS_${where.lat}_${where.lng}` : postalCode.replace(/\s/g, "");
   const ref = db.doc(`storeCache/${country}_${place}_${Math.round(radius)}`);
   const reply = (center: Point, stores: Store[], cached: boolean) => ({
-    cached,
+    cached, center,
     stores: choose(stores.map((s) => ({ ...s, distanceMeters: metersBetween(gps ? { lat, lng } : center, s) })).sort((a, b) => a.distanceMeters - b.distanceMeters)),
   });
 

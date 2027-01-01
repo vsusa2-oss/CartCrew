@@ -162,6 +162,9 @@ class AppState extends ChangeNotifier {
   }
 
   int get pendingCount => items.where((i) => i.pending).length;
+  /// Stores to choose from: those near the home's present address.
+  Iterable<Store> get localStores => stores.where((s) => !s.away);
+
   Store? store(String id) => stores.where((s) => s.id == id).firstOrNull;
   String storeName(String id) => store(id)?.name ?? (id == anyStoreId ? 'Any store' : 'Store');
   StockEntry? stockFor(String name) => stock.where((s) => s.id == stockIdFor(name)).firstOrNull;
@@ -232,12 +235,34 @@ class AppState extends ChangeNotifier {
       }
       final now = profile!.householdId;
       if (now != before || (now != null && lists == null)) _watchHome(now);
+      _watchOthers(profile!.homeIds.difference({now}));
       notifyListeners();
     }, onError: (Object _) {
       failed = true;
       notifyListeners();
     }));
   }
+
+  final _others = <String, (StreamSubscription<Object?>, Household?)>{};
+
+  /// Every home this person belongs to, by name.
+  List<Household> get homes => [?household, for (final (_, h) in _others.values) ?h]..sort((a, b) => a.name.compareTo(b.name));
+
+  void _watchOthers(Set<String> ids) {
+    for (final id in _others.keys.toList()) {
+      if (!ids.contains(id)) unawaited(_others.remove(id)!.$1.cancel());
+    }
+    for (final id in ids.where((id) => !_others.containsKey(id))) {
+      final sub = firestore().doc('households/$id').snapshots().listen((d) {
+        if (_others[id] case (final sub, _)) _others[id] = (sub, d.exists ? Household.fromDoc(d) : null);
+        notifyListeners();
+      }, onError: (Object _) {});
+      _others[id] = (sub, null);
+    }
+  }
+
+  /// Everything on screen follows, because the profile says which home is open.
+  Future<void> openHome(String hid) => _userDoc.update({'householdId': hid});
 
   void _watchAssistants() {
     _user.add(_userDoc.collection('connectedApps').where('status', isEqualTo: 'ACTIVE').snapshots().listen((s) {
@@ -280,6 +305,7 @@ class AppState extends ChangeNotifier {
 
     _homeSubs.add(home.snapshots().listen((d) {
       if (d.exists) household = Household.fromDoc(d);
+      if (d.exists && !d.metadata.hasPendingWrites) _followHome();
       notifyListeners();
     }, onError: fail));
     watch('stores', home.collection('stores'), (d) => stores = d.map(Store.fromDoc).toList());
@@ -343,6 +369,7 @@ class AppState extends ChangeNotifier {
   }
 
   void _clearUser() {
+    _watchOthers(const {});
     for (final s in _user) {
       unawaited(s.cancel());
     }
@@ -378,16 +405,12 @@ class AppState extends ChangeNotifier {
   bool get hasJoinToken => prefs.getString('joinToken') != null;
 
   /// Uses a saved invite link first, then looks for invites sent to this phone number.
-  Future<void> findInvites() async {
+  /// Someone who has a home is asked about more of them only when they [addHome].
+  Future<void> findInvites({bool addHome = false}) async {
     if (account?.phone == null || profile == null || profile!.displayName.isEmpty) return;
     final token = prefs.getString('joinToken');
-    if (profile!.householdId != null) {
-      if (token != null) {
-        await prefs.remove('joinToken');
-        say('You already belong to a home. Leave it first to use that invite.');
-      }
-      return;
-    }
+    final settled = profile!.householdId != null;
+    if (settled && token == null && !addHome) return;
     try {
       if (token != null) {
         try {
@@ -396,12 +419,12 @@ class AppState extends ChangeNotifier {
           return;
         } on AppError catch (e) {
           if (e.code != 'unavailable') await prefs.remove('joinToken');
-          joinError = e.message;
+          settled ? say(e.message) : joinError = e.message;
         }
       }
       foundInvites = await api.pendingInvites();
     } on AppError catch (e) {
-      joinError ??= e.message;
+      if (!settled) joinError ??= e.message;
     }
     notifyListeners();
   }
@@ -415,9 +438,10 @@ class AppState extends ChangeNotifier {
 
   Future<void> saveName(String name) async {
     final clean = tidy(name);
-    final hid = profile?.householdId;
     final b = firestore().batch()..update(_userDoc, {'displayName': clean});
-    if (hid != null) b.update(firestore().doc('households/$hid/members/$uid'), {'displayName': clean});
+    for (final hid in profile?.homeIds ?? const <String>{}) {
+      b.update(firestore().doc('households/$hid/members/$uid'), {'displayName': clean});
+    }
     await b.commit();
     await findInvites();
   }
@@ -429,9 +453,22 @@ class AppState extends ChangeNotifier {
 
   Future<void> saveAssistant(Assistant a) => _userDoc.update({'assistant': a.name});
 
-  Future<void> saveHome({required String name, required Country country, required String postalCode, String? address}) => firestore()
-      .doc('households/${household!.id}')
-      .update({'name': tidy(name), 'country': country.code, 'postalCode': postalCode.trim().toUpperCase(), 'address': address});
+  Future<void> saveHome({required String name, required Country country, required String postalCode, String? address}) async {
+    await firestore()
+        .doc('households/${household!.id}')
+        .update({'name': tidy(name), 'country': country.code, 'postalCode': postalCode.trim().toUpperCase(), 'address': address});
+    _followHome();
+  }
+
+  String? _asked;
+
+  /// A new address needs its stores measured again. Searching there makes the server do it.
+  void _followHome() {
+    final home = household;
+    if (home == null || !home.moved || !online || _asked == home.postalCode) return;
+    _asked = home.postalCode;
+    unawaited(api.nearbyStores(country: home.country, postalCode: home.postalCode).then<void>((_) {}, onError: (Object _) {}));
+  }
 
   /// Everything the phone must allow is asked for once, on its own screen, before anything else can ask.
   bool get askFirst => device.remembersAnswers && prefs.getBool('askedForEverything') != true;

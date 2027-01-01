@@ -33,13 +33,13 @@ class _ItemSheetState extends State<_ItemSheet> {
   late final _notes = TextEditingController(text: _item?.notes);
   late final _link = TextEditingController(text: _item?.linkUrl);
   // A home without stores has only one choice, so it's already made.
-  late final _onlyAny = AppState.read(context).stores.every((s) => s.id == anyStoreId);
+  late final _onlyAny = AppState.read(context).localStores.every((s) => s.id == anyStoreId);
   late String? _storeId = _item?.storeId ?? widget.storeId;
 
   /// "Buy paneer at Costco" typed as one line: the item, the amount and the shop, when it is one clear item.
   ParsedItem? get _said {
     if (_item != null) return null;
-    final all = parseItems(_name.text, AppState.read(context).stores);
+    final all = parseItems(_name.text, AppState.read(context).localStores);
     return all.length == 1 && (all.single.storeId != null || all.single.newStore != null) ? all.single : null;
   }
 
@@ -111,7 +111,7 @@ class _ItemSheetState extends State<_ItemSheet> {
       }
     }
     final name = checked?.name ?? guess, near = checked?.stores.firstOrNull, newStore = checked?.newStore ?? said?.newStore;
-    final storeId = _storeId ?? said?.storeId ?? (newStore != null ? lists.addCustomStore(newStore) : _named(text, near) ? near!.id ?? lists.addNearbyStore(near.nearby!, app.stores) : anyStoreId);
+    final storeId = _storeId ?? said?.storeId ?? (newStore != null ? lists.addCustomStore(newStore, app.country) : _named(text, near) ? near!.id ?? lists.addNearbyStore(near.nearby!, app.stores) : anyStoreId);
     final storeName = app.stores.where((s) => s.id == storeId).firstOrNull?.name ?? newStore ?? near?.name ?? 'your list';
     final undo = lists.add(
       name: name, storeId: storeId, category: _category ?? checked?.category ?? guessCategory(name),
@@ -156,7 +156,7 @@ class _ItemSheetState extends State<_ItemSheet> {
         : stock != null && stock.inStock ? 'Already In Stock at Home — Bought by ${app.nameOf(stock.lastBoughtBy)} on ${shortDate(stock.lastBoughtAt)}'
         : null;
     // The chosen store always shows, even when it isn't one of the nearest.
-    final near = AppState.byDistance(app.stores.where((s) => s.id != anyStoreId));
+    final near = AppState.byDistance(app.stores.where((s) => s.id != anyStoreId && (!s.away || s.id == chosen)));
     final chips = [...near.take(3), ...near.skip(3).where((s) => s.id == chosen)];
 
     return SingleChildScrollView(
@@ -265,10 +265,10 @@ class _StorePickerState extends State<_StorePicker> {
     final app = AppState.of(context);
     final q = normalize(_query.text);
     bool match(String name) => normalize(name).contains(q);
-    final mine = AppState.byDistance(app.stores.where((s) => s.id != widget.exclude && match(s.name)));
-    final known = app.stores.map((s) => s.placeId ?? s.id).toSet();
+    final mine = AppState.byDistance(app.localStores.where((s) => s.id != widget.exclude && match(s.name)));
+    final known = app.localStores.map((s) => s.placeId ?? s.id).toSet();
     final nearby = _nearby?.where((s) => !known.contains(s.placeId) && match(s.name)).toList();
-    final exact = app.stores.any((s) => normalize(s.name) == q);
+    final exact = app.localStores.any((s) => normalize(s.name) == q);
     return ListView(padding: EdgeInsets.fromLTRB(20, 0, 20, 20 + MediaQuery.viewInsetsOf(context).bottom), children: [
       Text('Choose a store', style: Theme.of(context).textTheme.titleLarge),
       const SizedBox(height: 12),
@@ -276,7 +276,7 @@ class _StorePickerState extends State<_StorePicker> {
       if (q.isNotEmpty && !exact)
         ListTile(
           contentPadding: EdgeInsets.zero, leading: const CircleAvatar(child: Icon(Icons.add)), title: Text('Add "${tidy(_query.text)}"'), subtitle: const Text('Your own store'),
-          onTap: () => Navigator.pop(context, app.lists!.addCustomStore(_query.text)),
+          onTap: () => Navigator.pop(context, app.lists!.addCustomStore(_query.text, app.country)),
         ),
       for (final s in mine)
         ListTile(

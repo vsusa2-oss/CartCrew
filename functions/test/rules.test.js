@@ -65,7 +65,10 @@ test("users can't claim a phone or a home", async () => {
   await assertFails(setDoc(doc(ana, "users/ana"), mine({ phoneE164: "+15125550999" })));
   await assertFails(setDoc(doc(ana, "users/ana"), mine({ householdId: "h1" })));
   await assertSucceeds(setDoc(doc(ana, "users/ana"), mine({ phoneE164: "+15125550100" })));
-  await assertFails(updateDoc(doc(ana, "users/ana"), { householdId: "h1" }));
+  await assertFails(updateDoc(doc(ana, "users/ana"), { householdId: "h2" }));
+  await assertFails(updateDoc(doc(ana, "users/ana"), { homeIds: ["h2"] }));
+  await assertSucceeds(updateDoc(doc(ana, "users/ana"), { householdId: "h1" })); // opens a home she belongs to
+  await assertFails(updateDoc(doc(ana, "users/ana"), { householdId: null }));
   await assertSucceeds(updateDoc(doc(ana, "users/ana"), { fcmTokens: arrayUnion("t") }));
 });
 
@@ -108,6 +111,8 @@ test("home stock can only be restocked once; feed and counts are read-only", asy
   await assertFails(setDoc(doc(ana, `${P}/activityLogs/x`), { summary: "fake" }));
   await assertFails(updateDoc(doc(ana, `${P}/stores/any`), { openCount: 9 }));
   await assertSucceeds(setDoc(doc(ana, `${P}/stores/c1`), { name: "Kirana", category: "store", source: "custom", openCount: 0, colorHex: "#123456" }));
+  await assertSucceeds(setDoc(doc(ana, `${P}/stores/c2`), { name: "DMart", category: "store", source: "custom", openCount: 0, country: "IN" }));
+  await assertFails(setDoc(doc(ana, `${P}/stores/c3`), { name: "Bad", category: "store", source: "custom", openCount: 0, country: "XX" }));
 });
 
 test("the app can't claim an assistant made a change, or approve an assistant itself", async () => {

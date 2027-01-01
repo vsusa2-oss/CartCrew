@@ -12,6 +12,7 @@ Everyone in the home sees the same list, live. Say "butter chicken" and CartCrew
 - **Add by voice or typing.** Name a dish to get its ingredients, or an item to get likely stores nearby. CartCrew asks when it isn't sure what you meant.
 - **A picture for each item**, so the right thing is easy to spot.
 - **Delete** one item, several, or the whole list.
+- **More than one home.** Belong to up to five, each with its own address, shops, lists and family.
 - **Works offline** and catches up when the connection returns.
 - **Your choice of assistant.** Connect Gemini, Claude or ChatGPT and talk to your list from there. ChatGPT can change lists only on its business and education plans. Siri isn't available yet.
 - **Invite the family** with a link or a home code. Sign in with a phone number, Google or an email link.

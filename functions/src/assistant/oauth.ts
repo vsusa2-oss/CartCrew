@@ -131,7 +131,7 @@ export async function authorizePage(req: Request, res: Response) {
   page(res, 200, `
     <h1>Connect ${esc(r.name)} to CartCrew?</h1>
     <p>${r.source === "assistant" ? `This app calls itself ${esc(r.name)}. We can't confirm that. ` : r.source === "gemini" ? "Other apps can use this Google address too, so only allow it if you started this in Gemini yourself. " : ""}Your answer goes to <strong>${esc(r.redirect.host)}</strong>.</p>
-    <p>It will be able to do this in your home:</p>
+    <p>It will be able to do this in the home you have open in CartCrew:</p>
     <ul>${r.scopes.map((s) => `<li>${esc(SCOPES[s])}</li>`).join("")}</ul>
     <section id="signed-out" hidden>
       <h2>Sign in first</h2>
@@ -232,7 +232,9 @@ export async function authenticate(req: Request): Promise<Ctx> {
   const app = await appRef(t).get();
   if (!active(app, t)) throw expired;
   if (Date.now() - (app.get("lastUsedAt")?.toMillis() ?? 0) > 5 * MINUTE) await app.ref.update({ lastUsedAt: FieldValue.serverTimestamp() });
-  return { uid: t.uid, hid: t.hid, source: t.source, scopes: new Set(t.scopes) };
+  // Someone with two homes means the one they have open in the app. Each call checks that they belong to it.
+  const hid = ((await db.doc(`users/${t.uid}`).get()).get("householdId") as string | null) ?? t.hid;
+  return { uid: t.uid, hid, source: t.source, scopes: new Set(t.scopes) };
 }
 
 export function oauthFailure(e: unknown, res: Response): boolean {
