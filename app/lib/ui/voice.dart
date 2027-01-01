@@ -133,7 +133,7 @@ class _VoiceSheetState extends State<_VoiceSheet> {
       final made = <String, String>{}; // Several items can go to one store that is new to the home.
       String storeOf(_Row i) {
         if (_stores[i.name] case final id?) return id;
-        if (i.newStore case final name?) return made.putIfAbsent(name.toLowerCase(), () => app.lists!.addCustomStore(name, app.country));
+        if (i.newStore case final name?) return made.putIfAbsent(storeKey(name), () => app.lists!.addCustomStore(name, app.country, app.stores));
         final s = i.likely.firstOrNull;
         if (s == null) return i.storeId ?? anyStoreId;
         return s.id ?? made.putIfAbsent(s.nearby!.placeId, () => app.lists!.addNearbyStore(s.nearby!, app.stores));

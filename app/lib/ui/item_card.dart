@@ -6,6 +6,7 @@ import '../data/models.dart';
 import 'delete.dart';
 import 'item_picture.dart';
 import 'quick_add.dart';
+import 'store_badge.dart';
 import 'widgets.dart';
 
 /// One item with its one-tap actions. Open items show Bought, Not here, Edit and Delete.
@@ -53,7 +54,7 @@ class ItemCard extends StatelessWidget {
                     child: const FittedBox(fit: BoxFit.scaleDown, child: Row(mainAxisSize: MainAxisSize.min, spacing: 6, children: [Icon(Icons.check, size: 20), Text('Bought')])),
                   ),
                 ),
-                _Small(Icons.remove_shopping_cart_outlined, 'Not here', item.name, () => showUndo(context, '${item.name} marked unavailable', lists.notHere(item))),
+                _Small(Icons.remove_shopping_cart_outlined, 'Not here', item.name, () => _notHere(context)),
                 _Small(Icons.edit_outlined, 'Edit', item.name, () => openItemSheet(context, item: item)),
                 _Small(Icons.delete_outline, 'Delete', item.name, () => deleteWithUndo(context, [item])),
               ]),
@@ -69,11 +70,55 @@ class ItemCard extends StatelessWidget {
     );
   }
 
+  Future<void> _notHere(BuildContext context) async {
+    final app = AppState.read(context);
+    final to = await showModalBottomSheet<String>(context: context, isScrollControlled: true, showDragHandle: true, builder: (_) => _NotHereSheet(item));
+    if (to == null || !context.mounted) return;
+    if (to == _nowhere) return showUndo(context, '${item.name} is not available anywhere', app.lists!.notAnywhere(item));
+    if (to == _another) return _move(context);
+    showUndo(context, 'Moved ${item.name} to ${app.storeName(to)}', app.lists!.backToList(item, storeId: to));
+  }
+
   Future<void> _move(BuildContext context) async {
     final app = AppState.read(context);
     final id = await pickStore(context, exclude: item.storeId);
     if (id == null || !context.mounted) return;
     showUndo(context, 'Moved ${item.name} to ${app.storeName(id)}', app.lists!.backToList(item, storeId: id));
+  }
+}
+
+const _nowhere = '/nowhere', _another = '/another'; // ids never hold a slash
+
+/// Asks where else to get something that a shop didn't have.
+class _NotHereSheet extends StatelessWidget {
+  const _NotHereSheet(this.item);
+  final Item item;
+  @override
+  Widget build(BuildContext context) {
+    final app = AppState.of(context), theme = Theme.of(context);
+    final others = AppState.byDistance(app.localStores.where((s) => s.id != item.storeId && s.id != anyStoreId));
+    final here = item.storeId == anyStoreId ? '' : ' at ${app.storeName(item.storeId)}';
+    return SafeArea(
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * .8),
+        child: Padding(padding: const EdgeInsets.fromLTRB(20, 0, 20, 20), child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Text('${item.name} isn\'t available$here', style: theme.textTheme.titleLarge),
+          const SizedBox(height: 4),
+          const Text('Pick another shop, and it moves to that list.'),
+          const SizedBox(height: 8),
+          Flexible(child: ListView(shrinkWrap: true, padding: EdgeInsets.zero, children: [
+          for (final s in others)
+            ListTile(
+              contentPadding: EdgeInsets.zero, leading: StoreBadge(s, size: 40), title: Text(s.name),
+              subtitle: s.distanceMeters == null ? null : Text(app.country.distance(s.distanceMeters!)), onTap: () => Navigator.pop(context, s.id),
+            ),
+          ListTile(contentPadding: EdgeInsets.zero, leading: const CircleAvatar(child: Icon(Icons.search)), title: const Text('Find another shop'), onTap: () => Navigator.pop(context, _another)),
+          ])),
+          const SizedBox(height: 8),
+          OutlinedButton.icon(onPressed: () => Navigator.pop(context, _nowhere), icon: const Icon(Icons.remove_shopping_cart_outlined), label: const Text('Not available anywhere')),
+        ])),
+      ),
+    );
   }
 }
 

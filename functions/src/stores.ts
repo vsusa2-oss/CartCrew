@@ -3,6 +3,7 @@ import { onCall } from "firebase-functions/v2/https";
 import { DAY, HOUR, HttpsError, PLACES_API_KEY, Timestamp, db, household, optional, rateLimit, requireUid } from "./common.js";
 import { requirePostal } from "./households.js";
 import { google } from "./plan.js";
+import { tidyStores } from "./tidy.js";
 
 type Store = { placeId: string; name: string; category: string; source: "places" | "osm"; lat: number; lng: number };
 type Point = { lat: number; lng: number };
@@ -128,7 +129,7 @@ export async function followHome(hid: string, uid: string) {
   await db.runTransaction(async (tx) => {
     const [fresh, all] = await Promise.all([tx.get(ref), tx.get(ref.collection("stores"))]);
     if (`${fresh.get("country")}_${fresh.get("postalCode")}` !== now) return; // moved again meanwhile
-    const stores = all.docs.filter((d) => d.id !== "any");
+    const stores = all.docs.filter((d) => d.id !== "any" && !d.get("mergedInto"));
     // Typed names carry no place. Older ones don't say their country either, so they get the one the home came from.
     const first = stores.filter((d) => d.get("lng") != null).sort((a, b) => a.createTime.toMillis() - b.createTime.toMillis())[0];
     const from = area ? String(area).slice(0, 2) : first ? countryAt(first.get("lng")) : country;
@@ -144,6 +145,7 @@ export async function followHome(hid: string, uid: string) {
     }
     if (center) tx.update(ref, { area: now });
   });
+  await tidyStores(hid);
 }
 
 type Near = Store & { distanceMeters: number };

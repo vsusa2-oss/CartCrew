@@ -33,7 +33,7 @@ export function pick<T>(query: string, options: T[], name: (t: T) => string): Pi
   return { kind: "many", values: (scored[0].score >= MATCH ? top : scored).slice(0, 5).map((s) => s.value) };
 }
 
-const compact = (s: string) => s.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{M}\p{N}]/gu, "");
+export const compact = (s: string) => s.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{M}\p{N}]/gu, "");
 const ALIASES: Record<string, string> = {
   heb: "H-E-B", indianstore: "Indian Bazaar", indiangrocery: "Indian Bazaar", walmart: "Walmart", cvspharmacy: "CVS", cvs: "CVS",
 };

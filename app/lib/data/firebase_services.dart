@@ -213,6 +213,9 @@ class FirebaseApi implements Api {
   Future<void> manageMember(String hid, String uid, String action) => _call('manageMember', {'householdId': hid, 'uid': uid, 'action': action});
 
   @override
+  Future<void> separateStores(String hid, String storeId) => _call('separateStores', {'householdId': hid, 'storeId': storeId});
+
+  @override
   Future<void> deleteAccount() => _call('deleteAccount');
 
   @override

@@ -55,7 +55,7 @@ class AppState extends ChangeNotifier {
 
   Household? household;
   List<Member> members = const [];
-  List<Store> stores = const [];
+  List<Store> stores = const [], _merged = const [];
   List<Item> _open = const [], _history = const [];
   List<StockEntry> _stock = const [];
   List<Activity> activity = const [];
@@ -167,7 +167,8 @@ class AppState extends ChangeNotifier {
   /// Stores to choose from: those near the home's present address.
   Iterable<Store> get localStores => stores.where((s) => !s.away);
 
-  Store? store(String id) => stores.where((s) => s.id == id).firstOrNull;
+  Store? store(String id) => stores.followedBy(_merged).where((s) => s.id == id).firstOrNull;
+  bool isCombined(String id) => _merged.any((s) => s.mergedInto == id);
   String storeName(String id) => store(id)?.name ?? (id == anyStoreId ? 'Any store' : 'Store');
   StockEntry? stockFor(String name) => stock.where((s) => s.id == stockIdFor(name)).firstOrNull;
   String nameOf(String? uid) => uid == this.uid
@@ -310,7 +311,11 @@ class AppState extends ChangeNotifier {
       if (d.exists && !d.metadata.hasPendingWrites) _followHome();
       notifyListeners();
     }, onError: fail));
-    watch('stores', home.collection('stores'), (d) => stores = d.map(Store.fromDoc).toList());
+    watch('stores', home.collection('stores'), (d) {
+      final all = d.map(Store.fromDoc).toList();
+      stores = all.where((s) => s.mergedInto == null).toList();
+      _merged = all.where((s) => s.mergedInto != null).toList();
+    });
     final items = home.collection('items');
     watch('open', items.where('status', whereIn: [ItemStatus.toBuy.code, ItemStatus.notAvailable.code]),
         (d) => _open = d.map(Item.fromDoc).toList()..sort((a, b) => a.nameLower.compareTo(b.nameLower)));
@@ -363,7 +368,7 @@ class AppState extends ChangeNotifier {
     household = null;
     lists = null;
     members = const [];
-    stores = const [];
+    stores = _merged = const [];
     _open = _history = const [];
     _stock = const [];
     activity = const [];

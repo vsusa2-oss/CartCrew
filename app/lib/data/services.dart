@@ -47,6 +47,7 @@ abstract interface class Api {
   Future<List<FoundInvite>> pendingInvites();
   Future<void> acceptInvite({String? token, String? code, FoundInvite? found});
   Future<void> manageMember(String hid, String uid, String action);
+  Future<void> separateStores(String hid, String storeId);
   Future<void> deleteAccount();
   Future<List<NearbyStore>> nearbyStores({required Country country, String? postalCode, double? lat, double? lng});
   /// Turns a dish into ingredients, finds likely stores, and asks about what made no sense. Nothing is added until the person agrees.

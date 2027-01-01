@@ -6,6 +6,7 @@ import { onDocumentCreated, onDocumentWritten } from "firebase-functions/v2/fire
 import { onCall } from "firebase-functions/v2/https";
 import { onTaskDispatched } from "firebase-functions/v2/tasks";
 import { DAY, FieldValue, HttpsError, Timestamp, db, household, normalize, requireId, requireMember, requireUid, stockId } from "./common.js";
+import { forwardItem } from "./tidy.js";
 
 type Log = { type: string; actorUid: string; actorName: string; summary: string; itemId?: string; storeId?: string; source?: string; plan?: string };
 
@@ -39,6 +40,10 @@ export const onItemWritten = onDocumentWritten({ document: "households/{hid}/ite
       if (store.exists) tx.update(ref, { openCount: open.data().count });
     });
   }
+  // Combining two entries for one shop is housekeeping, not something a person did.
+  const shop = async (id?: string) => (id ? (await household(hid).collection("stores").doc(id).get()).get("mergedInto") as string | undefined : undefined);
+  if (after && before && before.storeId !== after.storeId && before.status === after.status && await shop(before.storeId) === after.storeId) return;
+  if (after && await shop(after.storeId)) await forwardItem(hid, iid, after.storeId);
   const now = after ?? before!; // a deleted item was stamped by whoever deleted it just before
 
   await db.runTransaction(async (tx) => {

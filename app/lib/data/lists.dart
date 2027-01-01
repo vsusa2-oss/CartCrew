@@ -68,7 +68,9 @@ class Lists {
     return () => _send(_item(item.id).update({'status': item.status.code, 'storeId': item.storeId, ..._stamp}), "Couldn't undo the change to ${item.name}.");
   }
 
-  Undo notHere(Item item) => _setStatus(item, ItemStatus.notAvailable);
+  /// No shop has it, so it leaves every shop's list and waits under Unavailable.
+  Undo notAnywhere(Item item) => _setStatus(item, ItemStatus.notAvailable, {'storeId': anyStoreId});
+
   /// Rules let only the last person who changed an item delete it, which is how the activity feed knows who did.
   void delete(Entry e) {
     if (e is StockEntry) return _send(_stock(e.id).delete(), "Couldn't delete ${e.name}.");
@@ -97,7 +99,9 @@ class Lists {
     }, "Couldn't undo the restock of ${s.name}.");
   }
 
-  String addCustomStore(String name, Country country) {
+  /// Returns the home's own entry when it has this shop already.
+  String addCustomStore(String name, Country country, Iterable<Store> existing) {
+    if (existing.where((s) => !s.away && storeKey(s.name) == storeKey(name)).firstOrNull case final same?) return same.id;
     final ref = _home.collection('stores').doc();
     _send(ref.set({'name': tidy(name), 'category': 'store', 'source': 'custom', 'country': country.code, 'openCount': 0}), "Couldn't add $name.");
     return ref.id;
@@ -106,6 +110,11 @@ class Lists {
   String addNearbyStore(NearbyStore s, Iterable<Store> existing) {
     final id = s.placeId.replaceAll('/', '_');
     final old = existing.where((e) => e.id == id).firstOrNull;
+    // Another map can know the same shop by another id, a few streets away at most.
+    if (old == null) {
+      final same = existing.where((e) => !e.away && storeKey(e.name) == storeKey(s.name) && e.lat != null && e.lng != null && (e.lat! - s.lat).abs() < .0045 && (e.lng! - s.lng).abs() < .0045);
+      if (same.isNotEmpty) return same.first.id;
+    }
     if (old != null && old.away) {
       _send(_home.collection('stores').doc(id).update({'away': false, 'distanceMeters': s.distanceMeters}), "Couldn't add ${s.name}.");
     } else if (old == null) {

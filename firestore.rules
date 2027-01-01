@@ -63,14 +63,15 @@ service cloud.firestore {
 
       match /stores/{sid} {
         function validStore(d) {
-          return d.keys().hasOnly(['name', 'category', 'source', 'openCount', 'placeId', 'distanceMeters', 'colorHex', 'lat', 'lng', 'country', 'away'])
+          return d.keys().hasOnly(['name', 'category', 'source', 'openCount', 'placeId', 'distanceMeters', 'colorHex', 'lat', 'lng', 'country', 'away', 'mergedInto', 'separate'])
             && str(d, 'name', 80) && d.name.size() >= 1 && str(d, 'category', 40)
             && d.source in ['places', 'osm', 'custom'] && optStr(d, 'placeId', 300) && optStr(d, 'colorHex', 9)
             && d.get('country', 'US') in ['US', 'GB', 'IN'] && d.get('away', false) is bool;
         }
         allow read: if isMember(hid);
-        allow create: if isMember(hid) && validStore(request.resource.data) && request.resource.data.openCount == 0;
-        allow update: if isMember(hid) && validStore(request.resource.data) && !changed().hasAny(['openCount', 'source', 'placeId']);
+        allow create: if isMember(hid) && validStore(request.resource.data) && request.resource.data.openCount == 0
+          && !request.resource.data.keys().hasAny(['mergedInto', 'separate']);
+        allow update: if isMember(hid) && validStore(request.resource.data) && !changed().hasAny(['openCount', 'source', 'placeId', 'mergedInto', 'separate']);
         allow delete: if false;
       }
 

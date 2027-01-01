@@ -139,6 +139,9 @@ class DemoApi implements Api {
   Future<void> acceptInvite({String? token, String? code, FoundInvite? found}) async => throw const AppError("Joining another person's home needs the real app.", code: 'not-found');
 
   @override
+  Future<void> separateStores(String hid, String storeId) async {}
+
+  @override
   Future<void> manageMember(String hid, String uid, String action) async {
     final ref = _home(hid).collection('members').doc(uid);
     if (action != 'remove') return ref.update({'role': action == 'promote' ? 'ADMIN' : 'MEMBER'});

@@ -3,6 +3,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../data/app_state.dart';
 import '../data/models.dart';
+import '../data/services.dart';
 import 'assistants.dart';
 import 'delete.dart';
 import 'item_card.dart';
@@ -171,6 +172,17 @@ class _ShopScreenState extends State<ShopScreen> {
     if (mounted) showUndo(context, 'Trip reset', () => [for (final u in undo) u()]);
   }
 
+  Future<void> _separate(String name) async {
+    final app = AppState.read(context);
+    if (!await confirm(context, title: 'Separate $name?', body: 'We combined two entries for $name into one. This brings both back, each with its own items.', action: 'Separate')) return;
+    try {
+      await app.api.separateStores(app.household!.id, widget.storeId);
+      if (mounted) showMessage(context, '$name is two shops again');
+    } on AppError catch (e) {
+      if (mounted) showMessage(context, e.message);
+    }
+  }
+
   List<Item> _all(AppState app) => app.items.where((i) => i.storeId == widget.storeId && (i.status != ItemStatus.bought || DateUtils.isSameDay(i.boughtAt, DateTime.now()))).toList();
   List<Item> _shown(AppState app) => _all(app).where((i) => _filter == null || i.status == _filter).toList();
 
@@ -198,6 +210,7 @@ class _ShopScreenState extends State<ShopScreen> {
           PopupMenuButton<void>(itemBuilder: (_) => [
             PopupMenuItem(enabled: shown.isNotEmpty, onTap: () => openDeleteScreen(context, _shown), child: const Text('Choose what to delete')),
             PopupMenuItem(enabled: unavailable.isNotEmpty, onTap: () => _reset(unavailable), child: const Text('Reset trip')),
+            if (app.isCombined(widget.storeId) && app.isAdmin) PopupMenuItem(onTap: () => _separate(name), child: const Text('Separate combined shops')),
           ]),
         ],
       ),

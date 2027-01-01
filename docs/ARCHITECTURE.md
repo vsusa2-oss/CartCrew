@@ -84,6 +84,7 @@ Boxes marked "off until set up" are built but not in use.
 | `planItems` | Turns a dish or spoken sentence into items, likely stores and a question when unclear | `functions/src/plan.ts` | For dishes and checks |
 | `findPictures` | Makes a generic picture of each product with Gemini, such as a bowl of rice, and keeps it for everyone. At most 100 new ones a day. When the image model is too busy, `drawWaiting` finishes the rest every five minutes | `functions/src/pictures.ts` | For pictures |
 | `getNearbyStores` | Finds stores near a postal code or a rounded location. After a home changes its address, it measures the home's stores again and marks those left behind, over 50 km away or in another country, so nothing offers them | `functions/src/stores.ts` | For store search |
+| `onStoreCreated`, `tidyHomes`, `separateStores` | Keep one entry per shop: the same name, and within 500 m when both places are known. What moved is remembered, so an admin can separate them again | `functions/src/tidy.ts` | Yes |
 | Assistant gateway | Lets Gemini, Claude and ChatGPT use the list after someone approves them | `functions/src/assistant/` | For assistants |
 | Background functions | Activity feed, item counts, batched notifications, expired invites | `functions/src/activity.ts`, `households.ts` | Yes |
 | Secret Manager | Keeps the phone salt, the Android signing key and optional service keys | made by `scripts/` | Yes |

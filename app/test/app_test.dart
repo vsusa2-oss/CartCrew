@@ -194,6 +194,7 @@ void main() {
     await open(t);
     await tap(t, find.textContaining('H-E-B ·'));
     await tap(t, find.text('Not here'));
+    await tap(t, find.text('Not available anywhere'));
     expect(find.text('Undo'), findsOneWidget);
     await t.pump(const Duration(seconds: 6));
     await t.pumpAndSettle();
@@ -252,11 +253,25 @@ void main() {
     await open(t);
     await tap(t, find.textContaining('H-E-B ·'));
     await tap(t, find.text('Not here'));
-    await tap(t, find.textContaining('Unavailable'));
-    await tap(t, find.text('Move to another store'));
+    expect(find.text('H-E-B'), findsOneWidget); // only the title: the shop that lacks it isn't offered
     await tap(t, find.text('Target'));
-    expect(named('Milk').status, ItemStatus.toBuy);
-    expect(named('Milk').storeId, 'target');
+    expect([named('Milk').status, named('Milk').storeId], [ItemStatus.toBuy, 'target']);
+    await tap(t, find.text('Undo'));
+    expect([named('Milk').status, named('Milk').storeId], [ItemStatus.toBuy, 'heb']);
+    await tap(t, find.text('Not here'));
+    await tap(t, find.text('Not available anywhere'));
+    expect([named('Milk').status, named('Milk').storeId], [ItemStatus.notAvailable, anyStoreId]);
+    expect(find.text('Milk'), findsNothing);
+    await tap(t, find.text('Undo'));
+    expect([named('Milk').status, named('Milk').storeId], [ItemStatus.toBuy, 'heb']);
+  });
+
+  testWidgets('a shop the home has is used again, not added twice', (t) async {
+    await open(t);
+    final before = app.stores.length;
+    expect(app.lists!.addCustomStore('h e b', app.country, app.stores), 'heb');
+    await t.pumpAndSettle();
+    expect(app.stores.length, before);
   });
 
   testWidgets('quick add warns about stock, needs a store, and still adds', (t) async {

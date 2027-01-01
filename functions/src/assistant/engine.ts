@@ -1,8 +1,8 @@
 import { z } from "zod";
-import { FieldValue, HttpsError, Timestamp, db, household, normalize, rateLimit, sha256, MINUTE, DAY } from "../common.js";
+import { FieldValue, HttpsError, Timestamp, db, household, normalize, rateLimit, sha256, stockId, MINUTE, DAY } from "../common.js";
 import { addLog, transition } from "../activity.js";
 import { followHome, lookupStores, mixed } from "../stores.js";
-import { MAYBE, MATCH, pick, pickStore, similarity, type StoreRow } from "./match.js";
+import { MAYBE, MATCH, compact, pick, pickStore, similarity, type StoreRow } from "./match.js";
 
 export type Scope = "items:read" | "items:write" | "stock:read" | "stores:read";
 export const SCOPES: Record<Scope, string> = {
@@ -51,7 +51,7 @@ class Home {
     }
     const [stores, members] = await Promise.all([h.collection("stores").get(), h.collection("members").get()]);
     if (!doc.exists || !members.docs.some((m) => m.id === ctx.uid)) throw new ToolError("HOUSEHOLD_ACCESS_DENIED", "You no longer have access to this home.");
-    return new Home(ctx, doc.data()!, stores.docs.map((d) => ({ ...(d.data() as Omit<StoreRow, "id">), id: d.id })), new Map(members.docs.map((m) => [m.id, m.get("displayName")])));
+    return new Home(ctx, doc.data()!, stores.docs.filter((d) => !d.get("mergedInto")).map((d) => ({ ...(d.data() as Omit<StoreRow, "id">), id: d.id })), new Map(members.docs.map((m) => [m.id, m.get("displayName")])));
   }
   /** Stores near the home's present address, for anything new. */
   get local() { return this.stores.filter((s) => !s.away); }
@@ -132,8 +132,9 @@ export const TOOLS = {
         const wanted = i.store ?? "any";
         let at = pickStore(wanted, h.local);
         if (at.kind === "none" && a.createMissingStores) {
-          const ref = h.ref.collection("stores").doc();
-          batch.create(ref, { name: wanted, category: "store", source: "custom", country: h.data.country, openCount: 0 });
+          // Gemini sends several requests at once. The same name gives the same id, so they share one shop.
+          const ref = h.ref.collection("stores").doc(`typed_${h.data.country}_${stockId(compact(wanted))}`);
+          batch.set(ref, { name: wanted, category: "store", source: "custom", country: h.data.country }, { merge: true });
           const made = { id: ref.id, name: wanted };
           h.stores.push(made);
           at = { kind: "one", value: made };

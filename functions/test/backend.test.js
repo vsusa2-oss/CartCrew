@@ -358,6 +358,40 @@ test("a picture is made once for each thing, and misses are remembered for a wee
   } finally { globalThis.fetch = real; }
 });
 
+test("one shop entered twice becomes one, with every item, and can be taken apart", async () => {
+  const hid = await home(), h = db.doc(`households/${hid}`), stores = h.collection("stores"), items = h.collection("items");
+  const shop = (id, name, over = {}) => stores.doc(id).set({ name, category: "store", source: "custom", openCount: 0, ...over });
+  const at = async (id) => (await items.doc(id).get()).get("storeId");
+  await shop("osm", "DB World foods", { source: "osm", lat: 30.57, lng: -97.85, distanceMeters: 900 });
+  await items.doc("milk").set(item({ storeId: "osm" }));
+  await h.collection("activityLogs").get();
+  // H-E-B has two real branches, 3 km apart. A typed entry goes to the nearer one.
+  await shop("heb1", "H-E-B plus!", { source: "places", lat: 30.60, lng: -97.85, distanceMeters: 4000 });
+  await shop("heb2", "H-E-B plus!", { source: "places", lat: 30.57, lng: -97.86, distanceMeters: 1000 });
+  await h.collection("homeStock").doc("s").set({ name: "Besan", preferredStoreId: "typed", inStock: true });
+  await items.doc("besan").set(item({ name: "Besan", storeId: "typed", status: "BOUGHT" }));
+  await shop("typed", "DB world Foods");
+  await shop("maps", "DB World foods", { source: "places", lat: 30.571, lng: -97.851, distanceMeters: 1000 });
+  await shop("heb3", "HEB plus");
+  const live = async () => (await stores.get()).docs.filter((d) => !d.get("mergedInto")).map((d) => d.id).sort();
+  await until(async () => (await live()).join() === "any,heb1,heb2,osm" && (await at("besan")) === "osm", "combined");
+  assert.equal((await stores.doc("heb3").get()).get("mergedInto"), "heb2");
+  assert.equal((await h.collection("homeStock").doc("s").get()).get("preferredStoreId"), "osm");
+  // A phone that was offline still sends an item to the entry that is gone.
+  await items.doc("late").set(item({ name: "Sugar", storeId: "typed" }));
+  await until(async () => (await at("late")) === "osm" && (await stores.doc("osm").get()).get("openCount") === 2, "forwarded");
+  const said = (await h.collection("activityLogs").get()).docs.map((d) => d.get("summary"));
+  assert.ok(!said.some((s) => s.startsWith("moved")), said.join());
+  await user("ben", "Ben");
+  await fails(call("separateStores", "ben", B, { householdId: hid, storeId: "osm" }), "permission-denied");
+  await call("separateStores", "ana", A, { householdId: hid, storeId: "osm" });
+  assert.deepEqual([await at("milk"), await at("besan"), await at("late")], ["osm", "typed", "typed"]);
+  await shop("other", "Costco"); // tidies again, and leaves them apart
+  await fns.tidyHomes.run({});
+  assert.deepEqual(await live(), ["any", "heb1", "heb2", "maps", "osm", "other", "typed"]);
+  assert.equal((await h.get()).get("tidied"), true);
+});
+
 test("deleting an item tells the family who did it, once", async () => {
   const hid = await home();
   const ref = db.doc(`households/${hid}/items/d1`), logs = () => db.collection(`households/${hid}/activityLogs`).where("type", "==", "ITEM_DELETED").get();

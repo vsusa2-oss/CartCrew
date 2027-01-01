@@ -111,7 +111,7 @@ class _ItemSheetState extends State<_ItemSheet> {
       }
     }
     final name = checked?.name ?? guess, near = checked?.stores.firstOrNull, newStore = checked?.newStore ?? said?.newStore;
-    final storeId = _storeId ?? said?.storeId ?? (newStore != null ? lists.addCustomStore(newStore, app.country) : _named(text, near) ? near!.id ?? lists.addNearbyStore(near.nearby!, app.stores) : anyStoreId);
+    final storeId = _storeId ?? said?.storeId ?? (newStore != null ? lists.addCustomStore(newStore, app.country, app.stores) : _named(text, near) ? near!.id ?? lists.addNearbyStore(near.nearby!, app.stores) : anyStoreId);
     final storeName = app.stores.where((s) => s.id == storeId).firstOrNull?.name ?? newStore ?? near?.name ?? 'your list';
     final undo = lists.add(
       name: name, storeId: storeId, category: _category ?? checked?.category ?? guessCategory(name),
@@ -268,7 +268,7 @@ class _StorePickerState extends State<_StorePicker> {
     final mine = AppState.byDistance(app.localStores.where((s) => s.id != widget.exclude && match(s.name)));
     final known = app.localStores.map((s) => s.placeId ?? s.id).toSet();
     final nearby = _nearby?.where((s) => !known.contains(s.placeId) && match(s.name)).toList();
-    final exact = app.localStores.any((s) => normalize(s.name) == q);
+    final exact = app.localStores.any((s) => storeKey(s.name) == storeKey(q));
     return ListView(padding: EdgeInsets.fromLTRB(20, 0, 20, 20 + MediaQuery.viewInsetsOf(context).bottom), children: [
       Text('Choose a store', style: Theme.of(context).textTheme.titleLarge),
       const SizedBox(height: 12),
@@ -276,7 +276,7 @@ class _StorePickerState extends State<_StorePicker> {
       if (q.isNotEmpty && !exact)
         ListTile(
           contentPadding: EdgeInsets.zero, leading: const CircleAvatar(child: Icon(Icons.add)), title: Text('Add "${tidy(_query.text)}"'), subtitle: const Text('Your own store'),
-          onTap: () => Navigator.pop(context, app.lists!.addCustomStore(_query.text, app.country)),
+          onTap: () => Navigator.pop(context, app.lists!.addCustomStore(_query.text, app.country, app.stores)),
         ),
       for (final s in mine)
         ListTile(

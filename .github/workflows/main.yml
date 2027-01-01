@@ -63,6 +63,8 @@ jobs:
           deploy() { functions/node_modules/.bin/firebase deploy --project "$PROJECT" --non-interactive --force; }
           # Google's event delivery can need a few minutes the first time.
           deploy || { sleep 120; deploy; }
+      # Homes from before this version don't wait an hour for it.
+      - run: gcloud scheduler jobs run firebase-schedule-tidyHomes-us-central1 --location us-central1 --project "$PROJECT" || true
   apk:
     needs: deploy
     runs-on: ubuntu-latest

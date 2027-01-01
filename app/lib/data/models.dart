@@ -112,12 +112,16 @@ class Item implements Entry {
   String get details => [qty, notes].where((s) => s != null && s.isNotEmpty).join(' · ');
 }
 
+/// "H-E-B", "HEB" and "h e b" are one shop.
+String storeKey(String name) => name.toLowerCase().replaceAll(RegExp(r'[^\p{L}\p{M}\p{N}]', unicode: true), '');
+
 class Store {
   Store.fromDoc(Doc d)
     : id = d.id,
       name = d.data()!['name'] as String? ?? '',
       category = d.data()!['category'] as String? ?? 'store',
       away = d.data()!['away'] == true,
+      mergedInto = d.data()!['mergedInto'] as String?,
       distanceMeters = d.data()!['away'] == true ? null : (d.data()!['distanceMeters'] as num?)?.toInt(),
       placeId = d.data()!['source'] == 'places' ? d.data()!['placeId'] as String? : null,
       lat = (d.data()!['lat'] as num?)?.toDouble(),
@@ -129,6 +133,9 @@ class Store {
 
   /// Left behind when the home moved. Its items still show, but nothing new is offered there.
   final bool away;
+
+  /// The same shop under another entry, which has this one's items now.
+  final String? mergedInto;
   final double? lat, lng;
 
   Uri get mapsUri => Uri.https('www.google.com', '/maps/search/', {
