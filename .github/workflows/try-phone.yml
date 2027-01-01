@@ -2,21 +2,11 @@ name: Try the released app
 on: { push: { branches: [try-phone] } }
 permissions: { contents: read }
 jobs:
-  pins:
+  logos:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 8
     steps:
-      - run: |
-          N=https://nominatim.openstreetmap.org/search
-          g() { curl -sS -m 15 -A 'CartCrew/1.0' "$@"; sleep 1.2; }
-          for p in IN/560001 IN/400050 IN/500081 IN/110017 IN/380015 IN/600042 IN/141001 IN/560103 GB/LS1+4AP GB/SW1A+1AA; do
-            c=${p%/*} z=${p#*/}
-            a=$(g "$N?postalcode=$z&countrycodes=$c&format=json&limit=1" | jq -r '.[0]|"\(.lat),\(.lon) \(.display_name)"')
-            b=$(g "$N?q=$z&countrycodes=$c&format=json&limit=1" | jq -r '.[0]|"\(.lat),\(.lon) \(.display_name)"')
-            d=$(g "https://api.zippopotam.us/$c/${z%%+*}" | jq -c '[.places[0]|.latitude,.longitude,."place name"]')
-            echo "PIN $p | $a | $b | $d"
-          done
-          for at in 12.97,77.59 19.06,72.83 17.44,78.38; do for r in 3000 12000; do
-            q="[out:json][timeout:10];(nwr[\"shop\"~\"^(supermarket|convenience|wholesale|chemist|department_store|clothes|hardware|doityourself|greengrocer|general|variety_store|shoes|electronics|butcher|bakery|sports|pet|baby_goods)\$\"][\"name\"](around:$r,$at);nwr[\"amenity\"=\"pharmacy\"][\"name\"](around:$r,$at););out count;"
-            s=$(date +%s%N); x=$(curl -sS -m 30 -A 'CartCrew/1.0' https://overpass-api.de/api/interpreter --data-urlencode "data=$q" | tr -d '\n ' | cut -c1-400); echo "SHOPS $at $r $(( ($(date +%s%N)-s)/1000000 ))ms $x"; sleep 3
-          done; done
+      - uses: actions/checkout@v7
+      - run: python3 logos.py
+      - uses: actions/upload-artifact@v4
+        with: { name: logos, path: out }
