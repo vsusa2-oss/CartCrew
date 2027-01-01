@@ -65,6 +65,12 @@ There is no formal privacy policy yet, and no outside company has tested the sec
 | Assistant gateway | Lets an approved assistant use the list |
 | Secret Manager | Holds keys, so none are in this code |
 
+### Technical architecture
+
+Every component, API call and connection, including hosting, Firebase and how the database is maintained. Tap it to zoom.
+
+[![CartCrew technical architecture: client apps, Firebase Hosting, Authentication, Firestore, Storage, Cloud Functions, background work, outside APIs and the publishing pipeline, with a table of all 15 connections.](docs/technical-architecture.png)](docs/technical-architecture.png)
+
 ### What happens when you add an item
 
 ```mermaid

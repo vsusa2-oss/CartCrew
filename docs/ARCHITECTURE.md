@@ -8,7 +8,11 @@ GitHub draws the diagrams on this page by itself. On a phone, tap a diagram's ex
 
 [![CartCrew architecture: the family uses the Android app, the web app or an assistant. Every request passes sign-in, security rules, server functions or the assistant gateway before it reaches the encrypted stored data. Background functions then notify the family.](architecture.png)](architecture.png)
 
-The same system with every single connection:
+### Technical architecture
+
+[![CartCrew technical architecture: client apps, Firebase Hosting, Authentication, Firestore, Storage, Cloud Functions, background work, outside APIs and the publishing pipeline, with a table of all 15 connections.](technical-architecture.png)](technical-architecture.png)
+
+### The same system as a flow chart
 
 ```mermaid
 flowchart TB
