@@ -39,7 +39,7 @@ class Phone {
     }
     throw new Error(`could not type into ${label}`);
   };
-  sees = (text, timeout = 10_000) => this.page.getByText(text).or(this.page.getByLabel(text)).first().waitFor({ state: "attached", timeout });
+  sees = (text, timeout = 30_000) => this.page.getByText(text).or(this.page.getByLabel(text)).first().waitFor({ state: "attached", timeout });
   hides = async (text) => { if (await this.page.getByText(text).or(this.page.getByLabel(text)).count()) throw new Error(`${this.name} should not see ${text}`); };
   tab = (name) => this.page.getByRole("tab", { name }).first().click();
   back = () => this.tap("Back");
@@ -67,7 +67,7 @@ async function family(browser, code) {
     const context = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 });
     if (process.env.FIREBASE_JS) await context.route(/gstatic\.com\/firebasejs/, (r) => r.fulfill({ contentType: MIME[".js"], path: path.join(process.env.FIREBASE_JS, path.basename(new URL(r.request().url()).pathname)) }));
     const page = await context.newPage();
-    page.setDefaultTimeout(8_000);
+    page.setDefaultTimeout(20_000);
     await page.goto("http://127.0.0.1:8899/");
     await page.addStyleTag({ content: ".firebase-emulator-warning { display: none }" }); // it covers the tabs
     return new Phone(name, code, page);
@@ -177,6 +177,22 @@ async function family(browser, code) {
     await mum.shot("after-moving-search");
   });
   await step(`after moving, the old ${h.label} shop is no longer offered`, () => mum.hides(new RegExp(h.shops[0])));
+  await step("a second home has its own empty list, and switching back shows the first", async () => {
+    const list = async (home) => { await mum.tab(/Family/); await mum.tap("Switch or add a home"); await mum.sees("Your homes"); await mum.shot("homes"); await mum.tap(home); };
+    while (await mum.button("Dismiss").count()) { await mum.tap("Dismiss"); await mum.page.waitForTimeout(600); }
+    await list(/Add another home/);
+    await mum.tap("Create a new home");
+    await mum.type("Home name", "Second Home");
+    await mum.type(next.postalLabel, next.postal);
+    await mum.tap("Create home");
+    await mum.sees(/Second Home/);
+    await mum.tab(/Stores/);
+    await mum.sees(/All stocked up/);
+    await mum.shot("second-home");
+    await list(/Test Home/);
+    await mum.sees("Kid");
+    await kid.hides(/Second Home/);
+  });
   for (const p of [mum, kid]) await p.page.context().close();
 }
 

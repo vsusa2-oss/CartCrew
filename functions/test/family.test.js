@@ -90,10 +90,10 @@ const FAMILIES = [
 const people = [];
 const person = async (f, name, n) => { const p = await new Person(name, f.phone(n)).signIn(); people.push(p); return p; };
 /** Saves a store search as if it had been made, because test machines don't ask the real map service. */
-const mapOf = (f) => admin.doc(`storeCache/${f.country}_${f.postal.replace(/\s/g, "")}_8000`).set({
-  country: f.country, postalCode: f.postal, radiusMeters: 8000, center: f.center, expiresAt: Timestamp.fromMillis(Date.now() + 3_600_000),
+const mapOf = (f) => Promise.all([8000, 12000].map((radiusMeters) => admin.doc(`storeCache/${f.country}_${f.postal.replace(/\s/g, "")}_${radiusMeters}`).set({
+  country: f.country, postalCode: f.postal, radiusMeters, center: f.center, expiresAt: Timestamp.fromMillis(Date.now() + 3_600_000),
   stores: f.shops.map((name, i) => ({ placeId: `osm_${f.country}_${i}`, name, category: i === 2 ? "pharmacy" : "supermarket", source: "osm", lat: f.center.lat + (i + 1) / 100, lng: f.center.lng })),
-});
+})));
 
 before(async () => {
   assert.ok(process.env.FIRESTORE_EMULATOR_HOST, "run with npm test");
@@ -119,7 +119,6 @@ for (const f of FAMILIES) test(`${f.country} family`, async (t) => {
     const h = await mum.get("");
     assert.deepEqual([h.country, h.postalCode, h.address], [f.country, f.postal, "1 Test Street"]);
     assert.equal((await mum.get(`members/${mum.uid}`)).role, "ADMIN");
-    await refused(mum.call("createHousehold", { name: "Second", country: f.country, postalCode: f.postal }), "already-exists");
   });
 
   await step("UC-03 inviting by phone as admin and as member", async () => {
@@ -293,7 +292,57 @@ test("moving the home from the US to India", async (t) => {
 
   await step("the search finds Indian shops", async () => assert.deepEqual((await shops(india)).stores.map((s) => s.name), india.shops));
   await step("an assistant is offered Indian shops nearby", async () => assert.deepEqual((await mover.say("get_nearby_stores")).stores.map((s) => s.name), india.shops));
+  await step("the old US shop is kept but no longer offered", async () => {
+    await mover.addShop((await shops(india)).stores[0]);
+    assert.equal((await mover.get("stores/osm_US_0")).away, true);
+    assert.deepEqual((await mover.say("get_nearby_stores")).homeStores, [india.shops[0]]);
+    await assert.rejects(mover.say("add_items", { items: [{ name: "Rice", store: us.shops[0] }] }), { code: "STORE_NOT_FOUND" });
+  });
+  await step("moving back brings the US shop back and hides the Indian one", async () => {
+    await fs.updateDoc(mover.at(""), { country: "US", postalCode: us.postal });
+    await shops(us);
+    assert.deepEqual([(await mover.get("stores/osm_US_0")).away, (await mover.get("stores/osm_IN_0")).away], [false, true]);
+  });
   await step("a home can't be saved with another country's postal code", () => denied(fs.updateDoc(mover.at(""), { country: "GB", postalCode: "560001" })), { todo: "known bug" });
+});
+
+test("one person in a US home and an Indian home", async (t) => {
+  const [us, , india] = FAMILIES, mum = await person(us, "Mum", 30), kid = await person(us, "Kid", 31), nani = await person(india, "Nani", 32);
+  const step = (name, run) => t.test(name, run), me = (p) => fs.doc(p.db, `users/${p.uid}`);
+  const texas = mum.hid = (await mum.call("createHousehold", { name: "Texas", country: "US", postalCode: us.postal })).householdId;
+  await kid.join({ backupCode: (await mum.get("")).backupCode });
+  await mum.add("Tortillas");
+  const pune = mum.hid = (await mum.call("createHousehold", { name: "India", country: "IN", postalCode: india.postal })).householdId;
+  await nani.join({ backupCode: (await mum.get("")).backupCode });
+  await nani.add("Atta");
+  const names = async (p) => (await p.all("items")).map((i) => i.name);
+
+  await step("each home keeps its own list and people", async () => {
+    assert.deepEqual(await names(mum), ["Atta"]);
+    mum.hid = texas;
+    assert.deepEqual(await names(mum), ["Tortillas"]);
+    assert.equal((await mum.all("members")).length, 2);
+  });
+  await step("people in only one home can't see or open the other", async () => {
+    for (const [p, other] of [[kid, pune], [nani, texas]]) {
+      const own = p.hid;
+      p.hid = other; await denied(p.all("items")); await denied(p.add("Sneaky")); p.hid = own;
+      await denied(fs.updateDoc(me(p), { householdId: other }));
+    }
+  });
+  await step("switching between them works both ways", async () => {
+    for (const householdId of [texas, pune, texas]) await fs.updateDoc(me(mum), { householdId });
+  });
+  await step("an admin of one home has no say in the other", async () => {
+    await mum.call("manageMember", { householdId: texas, uid: kid.uid, action: "promote" });
+    await denied(kid.call("manageMember", { householdId: pune, uid: nani.uid, action: "remove" }));
+  });
+  await step("leaving one home keeps the other", async () => {
+    await mum.call("manageMember", { householdId: pune, uid: nani.uid, action: "promote" });
+    await mum.call("manageMember", { householdId: pune, uid: mum.uid, action: "remove" });
+    mum.hid = pune; await denied(mum.all("items")); mum.hid = texas;
+    assert.deepEqual(await names(mum), ["Tortillas"]);
+  });
 });
 
 test("smaller checks", async (t) => {
