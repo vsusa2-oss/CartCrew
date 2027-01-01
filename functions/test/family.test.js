@@ -414,11 +414,11 @@ for (const f of FAMILIES) test(`${f.country}: several people want the same thing
     await settled("ghee", 1);
     await kid.buy(mine, "Ghee", a.placeId);
     await settled("ghee", 0);
-  }, { todo: "known bug" });
+  });
   await step("one or many is the same thing", async () => {
     await mum.add("Cookies", a.placeId); await dad.add("Cookie", a.placeId);
-    await still("cookie", 1);
-  }, { todo: "known bug" });
+    await settled("cookie", 1);
+  });
   await step("nobody can claim that someone else asked", () => denied(kid.add("Cake", a.placeId, { askedBy: [mum.uid] })));
 });
 
