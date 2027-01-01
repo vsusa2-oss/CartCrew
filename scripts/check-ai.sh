@@ -17,6 +17,9 @@ for at in US/78701 IN/560001 IN/400050 'GB/LS1 4AP'; do
   curl -sS -m 70 "https://us-central1-$P.cloudfunctions.net/getNearbyStores" -H "Authorization: Bearer $S" -H 'Content-Type: application/json' -d "{\"data\":{\"country\":\"${at%%/*}\",\"postalCode\":\"${at#*/}\",\"radiusMeters\":12000}}" \
     | jq -r --arg at "$at" '"Stores near \($at): " + if .result then "\(.result.stores | length), such as \([.result.stores[:4][] | "\(.name) (\(.distanceMeters) m)"] | join(", "))" else "failed: \(.)" end'
 done
+echo 'Recent store lookup problems:'
+gcloud logging read 'resource.labels.service_name=("getnearbystores" OR "planitems" OR "assistantgateway") severity>=WARNING jsonPayload.error:*' --project "$P" --limit 15 --freshness 12h \
+  --format 'csv[no-heading](timestamp.date("%H:%M:%S"),jsonPayload.message,jsonPayload.error)' | cut -c1-300 || true
 # Generic names only. The pictures go in the log so that a person can look at them.
 N=(Rice Biryani Shoes 'Denim jacket' Clothes Paneer 'Garam masala' Milk 'Toilet paper' Paracetamol 'AA batteries' 'Kala chana' Coriander Atta 'Dish soap' 'T-shirt')
 curl -sS -m 130 "https://us-central1-$P.cloudfunctions.net/findPictures" -H "Authorization: Bearer $S" -H 'Content-Type: application/json' \
