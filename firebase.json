@@ -6,7 +6,14 @@
     "public": "hosting",
     "ignore": ["firebase.json", "**/node_modules/**"],
     "appAssociation": "NONE",
-    "rewrites": [{ "source": "/join/**", "destination": "/join.html" }],
+    "rewrites": [
+      { "source": "/join/**", "destination": "/join.html" },
+      { "source": "/mcp", "function": { "functionId": "assistantGateway", "region": "us-central1" } },
+      { "source": "/v1/**", "function": { "functionId": "assistantGateway", "region": "us-central1" } },
+      { "source": "/oauth/**", "function": { "functionId": "assistantGateway", "region": "us-central1" } },
+      { "source": "/.well-known/oauth-*", "function": { "functionId": "assistantGateway", "region": "us-central1" } },
+      { "source": "/.well-known/oauth-*/**", "function": { "functionId": "assistantGateway", "region": "us-central1" } }
+    ],
     "headers": [
       { "source": "/.well-known/*", "headers": [{ "key": "Content-Type", "value": "application/json" }] },
       { "source": "/join/**", "headers": [{ "key": "Referrer-Policy", "value": "no-referrer" }, { "key": "X-Robots-Tag", "value": "noindex" }] }

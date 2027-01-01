@@ -65,17 +65,18 @@ export function metersBetween(a: Point, b: Point): number {
   return Math.round(2 * 6_371_000 * Math.asin(Math.sqrt(h)));
 }
 
-export const getNearbyStores = onCall({ secrets: [PLACES_API_KEY] }, async (req) => {
-  const uid = requireUid(req);
-  const { lat, lng } = req.data ?? {};
-  const radius = Number(req.data?.radiusMeters ?? 8000);
+export const getNearbyStores = onCall({ secrets: [PLACES_API_KEY] }, (req) => lookupStores(requireUid(req), req.data ?? {}));
+
+export async function lookupStores(uid: string, data: Record<string, any>) {
+  const { lat, lng } = data;
+  const radius = Number(data.radiusMeters ?? 8000);
   if (!(radius >= 500 && radius <= 50_000)) throw new HttpsError("invalid-argument", "radiusMeters must be 500 to 50000.");
   const gps = lat != null || lng != null;
   if (gps && !(typeof lat === "number" && typeof lng === "number" && Math.abs(lat) <= 90 && Math.abs(lng) <= 180)) {
     throw new HttpsError("invalid-argument", "lat and lng are invalid.");
   }
-  let country = String(req.data?.country ?? "").toUpperCase(), postalCode = "";
-  if (!gps) ({ country, postalCode } = requirePostal(country, req.data?.postalCode));
+  let country = String(data.country ?? "").toUpperCase(), postalCode = "";
+  if (!gps) ({ country, postalCode } = requirePostal(country, data.postalCode));
   else if (!["US", "GB", "IN"].includes(country)) throw new HttpsError("invalid-argument", "Country must be US, GB or IN.");
 
   // GPS is rounded to about 1 km, so the cache is shared and holds nobody's exact position.
@@ -108,4 +109,4 @@ export const getNearbyStores = onCall({ secrets: [PLACES_API_KEY] }, async (req)
   }
   await ref.set({ country, postalCode, radiusMeters: radius, ...found, expiresAt: Timestamp.fromMillis(Date.now() + DAY) });
   return reply(found.center, found.stores, false);
-});
+}

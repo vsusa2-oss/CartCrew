@@ -8,13 +8,12 @@ import { beforeSmsSent } from "firebase-functions/v2/identity";
 import { onSchedule } from "firebase-functions/v2/scheduler";
 import {
   DAY, FieldValue, HOUR, HttpsError, MINUTE, PHONE_HASH_SALT, TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, TWILIO_FROM, Timestamp,
-  db, freeCode, household, householdCode, inviteCode, maskPhone, optional, phoneHash, rateLimit, requireAdmin, requireId,
+  baseUrl, db, freeCode, household, householdCode, inviteCode, maskPhone, optional, phoneHash, rateLimit, requireAdmin, requireId,
   requirePhone, requireString, requireUid, sha256, type Role,
 } from "./common.js";
 import { addLog } from "./activity.js";
 
 export const MAX_MEMBERS = 15, MAX_INVITES_PER_DAY = 10, INVITE_TTL = 7 * DAY;
-const JOIN_BASE = "https://cartcrew.app/join/";
 const SMS_SECRETS = [PHONE_HASH_SALT, TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, TWILIO_FROM];
 
 const POSTAL: Record<string, RegExp> = {
@@ -133,7 +132,7 @@ export const sendPhoneInvite = onCall({ secrets: SMS_SECRETS }, async (req) => {
     tx.create(codeRef, { householdId: hid, inviteId: invite.id });
     return { inviteId: invite.id, code, home: home.get("name") };
   });
-  const joinUrl = JOIN_BASE + token;
+  const joinUrl = `${baseUrl()}/join/${token}`;
   const smsSent = await sendSms(phone, inviteText(r.home, joinUrl, r.code));
   return { inviteId: r.inviteId, joinUrl, backupCode: r.code, expiresAt: expiresAt.toMillis(), smsSent };
 });
@@ -159,7 +158,7 @@ export const resendInvite = onCall({ secrets: SMS_SECRETS }, async (req) => {
     tx.update(ref, { tokenHash: sha256(token), expiresAt, lastSentAt: FieldValue.serverTimestamp() });
     return { code: inv.get("backupCode") as string, home: home.get("name") };
   });
-  const joinUrl = JOIN_BASE + token;
+  const joinUrl = `${baseUrl()}/join/${token}`;
   const smsSent = phone ? await sendSms(phone, inviteText(r.home, joinUrl, r.code)) : false;
   return { inviteId: iid, joinUrl, backupCode: r.code, expiresAt: expiresAt.toMillis(), smsSent };
 });
@@ -313,7 +312,14 @@ export const deleteAccount = onCall({ timeoutSeconds: 300 }, async (req) => {
     }
   }
   await getStorage().bucket().deleteFiles({ prefix: `uploads/${uid}/` }).catch((e) => logger.warn("Upload cleanup failed", { error: String(e) }));
-  await userRef.delete();
+  await db.recursiveDelete(userRef);
+  for (;;) {
+    const tokens = (await db.collection("oauthTokens").where("uid", "==", uid).limit(400).get()).docs;
+    if (!tokens.length) break;
+    const batch = db.batch();
+    tokens.forEach((t) => batch.delete(t.ref));
+    await batch.commit();
+  }
   await getAuth().deleteUser(uid).catch((e) => { if (e.code !== "auth/user-not-found") throw e; });
   return { ok: true };
 });

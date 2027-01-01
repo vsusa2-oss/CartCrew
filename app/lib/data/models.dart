@@ -201,7 +201,8 @@ class Household {
   final String? photoUrl;
 }
 
-const mcpServerUrl = 'https://mcp.cartcrew.app/mcp';
+const publicUrl = String.fromEnvironment('PUBLIC_URL', defaultValue: 'https://cartcrew.app');
+const mcpServerUrl = '$publicUrl/mcp';
 
 enum Assistant {
   gemini('Gemini'),

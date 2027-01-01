@@ -277,7 +277,7 @@ class AppState extends ChangeNotifier {
 
   Future<void> _onLink(Uri link) async {
     final parts = link.pathSegments;
-    if (link.host == 'cartcrew.app' && parts.length == 2 && parts.first == 'join') return _rememberToken(parts.last);
+    if (link.host == Uri.parse(publicUrl).host && parts.length == 2 && parts.first == 'join') return _rememberToken(parts.last);
     try {
       await auth.completeEmailLink(link);
     } on AppError catch (e) {

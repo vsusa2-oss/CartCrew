@@ -17,7 +17,7 @@ class Lists {
   DocumentReference<Json> get _home => db.doc('households/$hid');
   DocumentReference<Json> _item(String id) => _home.collection('items').doc(id);
   DocumentReference<Json> _stock(String id) => _home.collection('homeStock').doc(id);
-  Json get _stamp => {'updatedBy': uid, 'updatedAt': FieldValue.serverTimestamp()};
+  Json get _stamp => {'updatedBy': uid, 'updatedAt': FieldValue.serverTimestamp(), 'source': 'app'};
 
   void _send(Future<void> write, String failure) {
     unawaited(write.catchError((Object _) => onError(failure)));

@@ -1,7 +1,7 @@
 import { createHash, createHmac, randomInt } from "node:crypto";
 import { initializeApp } from "firebase-admin/app";
 import { FieldValue, Timestamp, getFirestore, type Transaction } from "firebase-admin/firestore";
-import { defineSecret } from "firebase-functions/params";
+import { defineSecret, defineString, expr, projectID } from "firebase-functions/params";
 import { HttpsError, type CallableRequest } from "firebase-functions/v2/https";
 import { isValidPhoneNumber, parsePhoneNumberFromString } from "libphonenumber-js";
 
@@ -14,6 +14,10 @@ export const TWILIO_ACCOUNT_SID = defineSecret("TWILIO_ACCOUNT_SID");
 export const TWILIO_AUTH_TOKEN = defineSecret("TWILIO_AUTH_TOKEN");
 export const TWILIO_FROM = defineSecret("TWILIO_FROM");
 export const PLACES_API_KEY = defineSecret("PLACES_API_KEY");
+
+/** Where people and assistants reach CartCrew. Set it once a domain is connected to Firebase Hosting. */
+const PUBLIC_URL = defineString("PUBLIC_URL", { default: expr`https://${projectID}.web.app` });
+export const baseUrl = () => PUBLIC_URL.value().replace(/\/$/, "");
 
 /** Optional secrets are deployed with the value "unset" to switch the integration off. */
 export const optional = (v: string) => (v && v !== "unset" ? v : null);

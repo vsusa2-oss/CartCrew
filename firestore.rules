@@ -22,6 +22,7 @@ service cloud.firestore {
       allow create: if isSignedIn() && uid() == userId && phoneOk() && request.resource.data.get('householdId', null) == null;
       allow update: if isSignedIn() && uid() == userId && phoneOk() && !changed().hasAny(['householdId', 'createdAt']);
       allow delete: if false;
+      match /connectedApps/{appId} { allow read: if isSignedIn() && uid() == userId; allow write: if false; }
     }
 
     match /storeCache/{key} { allow read: if isSignedIn(); allow write: if false; }
@@ -62,7 +63,9 @@ service cloud.firestore {
       match /items/{iid} {
         function validItem(d) {
           return d.keys().hasOnly(['name', 'nameLower', 'storeId', 'category', 'status', 'addedBy', 'updatedBy', 'updatedAt',
-              'qty', 'notes', 'photoUrl', 'linkUrl', 'boughtBy', 'boughtAt', 'dismissedBy', 'alsoTappedBy'])
+              'qty', 'notes', 'photoUrl', 'linkUrl', 'boughtBy', 'boughtAt', 'dismissedBy', 'alsoTappedBy', 'source'])
+            // Only the server may say that an assistant did it.
+            && d.source in ['app', 'in_app_voice']
             && str(d, 'name', 120) && d.name.size() >= 2 && str(d, 'nameLower', 150)
             && str(d, 'storeId', 300) && d.storeId.size() > 0 && validCategory(d.category)
             && d.updatedBy == uid() && d.updatedAt == request.time

@@ -6,15 +6,15 @@ const { doc, getDoc, setDoc, updateDoc, deleteDoc, writeBatch, serverTimestamp, 
 let env, ana, ben, eve;
 const P = "households/h1";
 const now = serverTimestamp;
-const newItem = (uid, over = {}) => ({ name: "Milk", nameLower: "milk", storeId: "any", category: "groceries", status: "TO_BUY", addedBy: uid, updatedBy: uid, updatedAt: now(), qty: null, notes: null, boughtBy: null, boughtAt: null, alsoTappedBy: [], ...over });
+const newItem = (uid, over = {}) => ({ name: "Milk", nameLower: "milk", storeId: "any", category: "groceries", status: "TO_BUY", addedBy: uid, updatedBy: uid, updatedAt: now(), qty: null, notes: null, boughtBy: null, boughtAt: null, alsoTappedBy: [], source: "app", ...over });
 const stock = (uid, inStock = true) => ({ name: "Milk", nameLower: "milk", category: "groceries", preferredStoreId: "any", lastBoughtBy: uid, lastBoughtAt: now(), inStock });
 const buy = (db, uid) => {
   const b = writeBatch(db);
-  b.update(doc(db, `${P}/items/i1`), { status: "BOUGHT", boughtBy: uid, boughtAt: now(), updatedBy: uid, updatedAt: now() });
+  b.update(doc(db, `${P}/items/i1`), { status: "BOUGHT", boughtBy: uid, boughtAt: now(), updatedBy: uid, updatedAt: now(), source: "app" });
   b.set(doc(db, `${P}/homeStock/s1`), stock(uid), { merge: true });
   return b.commit();
 };
-const patch = (db, uid, p) => updateDoc(doc(db, `${P}/items/i1`), { ...p, updatedBy: uid, updatedAt: now() });
+const patch = (db, uid, p) => updateDoc(doc(db, `${P}/items/i1`), { ...p, updatedBy: uid, updatedAt: now(), source: "app" });
 
 before(async () => {
   env = await initializeTestEnvironment({ projectId: "demo-rules", firestore: { rules: fs.readFileSync(`${__dirname}/../../firestore.rules`, "utf8") } });
@@ -97,4 +97,13 @@ test("home stock can only be restocked once; feed and counts are read-only", asy
   await assertFails(setDoc(doc(ana, `${P}/activityLogs/x`), { summary: "fake" }));
   await assertFails(updateDoc(doc(ana, `${P}/stores/any`), { openCount: 9 }));
   await assertSucceeds(setDoc(doc(ana, `${P}/stores/c1`), { name: "Kirana", category: "store", source: "custom", openCount: 0, colorHex: "#123456" }));
+});
+
+test("the app can't claim an assistant made a change, or approve an assistant itself", async () => {
+  await assertFails(updateDoc(doc(ana, `${P}/items/i1`), { qty: "2", updatedBy: "ana", updatedAt: now(), source: "claude" }));
+  await assertSucceeds(updateDoc(doc(ana, `${P}/items/i1`), { qty: "2", updatedBy: "ana", updatedAt: now(), source: "app" }));
+  await assertFails(setDoc(doc(ana, "users/ana/connectedApps/x"), { status: "ACTIVE" }));
+  await assertSucceeds(getDoc(doc(ana, "users/ana/connectedApps/x")));
+  await assertFails(getDoc(doc(ben, "users/ana/connectedApps/x")));
+  await assertFails(getDoc(doc(ana, "oauthTokens/x")));
 });

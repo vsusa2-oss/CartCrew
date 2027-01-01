@@ -7,26 +7,28 @@ import { onCall } from "firebase-functions/v2/https";
 import { onTaskDispatched } from "firebase-functions/v2/tasks";
 import { DAY, FieldValue, HttpsError, Timestamp, db, household, normalize, requireId, requireMember, requireUid, stockId } from "./common.js";
 
-type Log = { type: string; actorUid: string; actorName: string; summary: string; itemId?: string; storeId?: string; plan?: string };
+type Log = { type: string; actorUid: string; actorName: string; summary: string; itemId?: string; storeId?: string; source?: string; plan?: string };
 
 /** `summary` never contains the actor's name, so deleting an account can anonymise the log. */
 export function addLog(tx: Transaction, hid: string, id: string, { plan, ...log }: Log) {
   tx.set(household(hid).collection("activityLogs").doc(id), {
-    itemId: null, storeId: null, ...log, createdAt: FieldValue.serverTimestamp(),
+    itemId: null, storeId: null, source: "app", ...log, createdAt: FieldValue.serverTimestamp(),
     // Firestore's TTL policy deletes the row at purgeAt. Paid plans keep history.
     ...(plan === "free" ? { purgeAt: Timestamp.fromMillis(Date.now() + 90 * DAY) } : {}),
   });
 }
 
-type Item = { name: string; nameLower: string; storeId: string; status: string; category: string; updatedBy: string; boughtBy?: string | null; alsoTappedBy?: string[] };
+type Item = { name: string; nameLower: string; storeId: string; status: string; category: string; updatedBy: string; boughtBy?: string | null; alsoTappedBy?: string[]; source?: string; qty?: string | null; notes?: string | null };
 
 /** Owns openCount and the activity feed for every item change, including ones synced from an offline queue. */
 export const onItemWritten = onDocumentWritten({ document: "households/{hid}/items/{iid}", retry: true }, async (event) => {
   const before = event.data?.before.data() as Item | undefined, after = event.data?.after.data() as Item | undefined;
   const { hid, iid } = event.params;
-  if (before?.status === after?.status && before?.storeId === after?.storeId) return;
+  const moved = before?.status !== after?.status || before?.storeId !== after?.storeId;
+  const edited = !!before && !!after && (before.name !== after.name || (before.qty ?? null) !== (after.qty ?? null) || (before.notes ?? null) !== (after.notes ?? null));
+  if (!moved && !edited) return;
 
-  const stores = new Set([before?.storeId, after?.storeId].filter((s): s is string => !!s));
+  const stores = new Set(moved ? [before?.storeId, after?.storeId].filter((s): s is string => !!s) : []);
   for (const sid of stores) {
     // Recounting instead of incrementing stays right when an event is delivered twice.
     await db.runTransaction(async (tx) => {
@@ -47,7 +49,8 @@ export const onItemWritten = onDocumentWritten({ document: "households/{hid}/ite
     if (!home.exists) return;
     const at = after.storeId === "any" ? "" : ` at ${store.get("name") ?? "a store"}`;
     const [type, summary] =
-      !before ? ["ITEM_ADDED", `added ${after.name}${at && ` for ${store.get("name") ?? "a store"}`}`]
+      !moved ? ["ITEM_EDITED", `updated ${after.name}${after.qty ? ` (${after.qty})` : ""}`]
+      : !before ? ["ITEM_ADDED", `added ${after.name}${at && ` for ${store.get("name") ?? "a store"}`}`]
       : after.status === "BOUGHT" ? ["ITEM_BOUGHT", `bought ${after.name}${at}`]
       : after.status === "NOT_AVAILABLE" ? ["ITEM_NOT_AVAILABLE", `couldn't find ${after.name}${at}`]
       : after.status === "NO_LONGER_NEEDED" ? ["ITEM_SKIPPED", `skipped ${after.name}`]
@@ -55,7 +58,7 @@ export const onItemWritten = onDocumentWritten({ document: "households/{hid}/ite
       : ["ITEM_REOPENED", `put ${after.name} back on the list`];
     addLog(tx, hid, event.id.replaceAll("/", "_"), {
       type, summary, actorUid: after.updatedBy, actorName: member.get("displayName") ?? "Former member",
-      itemId: iid, storeId: after.storeId, plan: home.get("plan"),
+      itemId: iid, storeId: after.storeId, source: after.source ?? "app", plan: home.get("plan"),
     });
   });
 });
@@ -76,6 +79,10 @@ export const transitionItemStatus = onCall(async (req) => {
   const storeId = req.data?.storeId == null ? null : requireId(req.data.storeId, "storeId");
   const note = req.data?.note == null ? null : String(req.data.note).slice(0, 500);
   if (typeof to !== "string" || !Object.hasOwn(NEXT, to)) throw new HttpsError("invalid-argument", "Unknown status.");
+  return transition(uid, hid, iid, to, { storeId, note });
+});
+
+export function transition(uid: string, hid: string, iid: string, to: string, { storeId, note, source = "app" }: { storeId?: string | null; note?: string | null; source?: string }) {
   return db.runTransaction(async (tx) => {
     await requireMember(hid, uid, tx);
     const ref = household(hid).collection("items").doc(iid);
@@ -91,9 +98,9 @@ export const transitionItemStatus = onCall(async (req) => {
     }
     if (storeId && !(await tx.get(household(hid).collection("stores").doc(storeId))).exists) throw new HttpsError("invalid-argument", "Unknown store.");
     const now = FieldValue.serverTimestamp();
-    const patch: Record<string, unknown> = { status: to, updatedBy: uid, updatedAt: now };
+    const patch: Record<string, unknown> = { status: to, updatedBy: uid, updatedAt: now, source };
     if (storeId) patch.storeId = storeId;
-    if (note !== null) patch.notes = note;
+    if (note != null) patch.notes = note;
     if (to === "NO_LONGER_NEEDED") patch.dismissedBy = uid;
     if (item.status === "BOUGHT") Object.assign(patch, { boughtBy: null, boughtAt: null });
     let homeStockId: string | undefined;
@@ -106,9 +113,9 @@ export const transitionItemStatus = onCall(async (req) => {
       }, { merge: true });
     }
     tx.update(ref, patch);
-    return { item: { id: iid, name: item.name, status: to, storeId: storeId ?? item.storeId }, ...(homeStockId ? { homeStockId } : {}) };
+    return { item: { id: iid, name: item.name, status: to, storeId: storeId ?? item.storeId }, ...(homeStockId ? { homeStockId } : {}) } as { item: Record<string, unknown>; homeStockId?: string };
   });
-});
+}
 
 /** The first log in a quiet home opens a 60-second window; later ones join it. */
 export const dispatchNotifications = onDocumentCreated({ document: "households/{hid}/activityLogs/{lid}", retry: true }, async (event) => {
@@ -139,14 +146,15 @@ export function inQuietHours(q: { start?: string; end?: string; tz?: string } | 
   }
 }
 
-type LogRow = { type: string; actorUid: string; actorName: string; summary: string; itemId: string | null };
+const VIA: Record<string, string> = { gemini: "Gemini", chatgpt: "ChatGPT", claude: "Claude", siri: "Siri" };
+type LogRow = { source?: string; type: string; actorUid: string; actorName: string; summary: string; itemId: string | null };
 /** One line per item, in its latest state. An item that was ticked and undone within the window is left out. */
 export function summarize(logs: LogRow[]): string[] {
   const byItem = new Map<string, LogRow[]>();
   logs.forEach((l, i) => byItem.set(l.itemId ?? `_${i}`, [...(byItem.get(l.itemId ?? `_${i}`) ?? []), l]));
   return [...byItem.values()].flatMap((rows) => {
     const last = rows.at(-1)!;
-    return last.type === "ITEM_REOPENED" && rows.length > 1 ? [] : [`${last.actorName} ${last.summary}`];
+    return last.type === "ITEM_REOPENED" && rows.length > 1 ? [] : [`${last.actorName} ${last.summary}${VIA[last.source ?? ""] ? ` via ${VIA[last.source!]}` : ""}`];
   });
 }
 
