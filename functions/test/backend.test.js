@@ -215,6 +215,31 @@ test("store search uses OSM without a Places key, then the cache", async () => {
   } finally { globalThis.fetch = real; }
 });
 
+test("stores follow the home to a new address and back", async () => {
+  const real = globalThis.fetch;
+  globalThis.fetch = async (url) => Response.json(String(url).includes("nominatim")
+    ? (String(url).includes("countrycodes=in") ? [{ lat: "12.98", lon: "77.59" }] : [{ lat: "30.57", lon: "-97.85" }])
+    : { elements: [{ type: "node", id: 9, lat: 12.98, lon: 77.6, tags: { name: "Nilgiris", shop: "supermarket" } }] });
+  try {
+    await db.doc("users/mover").set({ displayName: "Mo" });
+    const { householdId: hid } = await call("createHousehold", "mover", A, { name: "Mover", country: "US", postalCode: "78642" });
+    const home = db.doc(`households/${hid}`), stores = home.collection("stores");
+    await stores.doc("heb").set({ name: "H-E-B", category: "supermarket", source: "osm", lat: 30.6, lng: -97.85, distanceMeters: 3000, openCount: 0 });
+    await stores.doc("typed").set({ name: "Costco", category: "store", source: "custom", openCount: 0 });
+    await home.update({ area: require("firebase-admin/firestore").FieldValue.delete() }); // made before areas were kept
+    const move = async (country, postalCode) => {
+      await home.update({ country, postalCode });
+      const r = await call("getNearbyStores", "mover", A, { country, postalCode, radiusMeters: 12000 });
+      return [r.stores.length, ...(await Promise.all(["heb", "typed", "any"].map(async (s) => (await stores.doc(s).get()).get("away"))))];
+    };
+    assert.deepEqual(await move("IN", "560001"), [1, true, true, undefined]);
+    await stores.doc("kirana").set({ name: "Kirana", category: "store", source: "custom", openCount: 0 });
+    assert.deepEqual((await move("US", "78642")).slice(1), [false, false, undefined]);
+    assert.equal((await stores.doc("kirana").get()).get("away"), true);
+    assert.ok((await stores.doc("heb").get()).get("distanceMeters") < 5000);
+  } finally { globalThis.fetch = real; }
+});
+
 test("a dish becomes ingredients with likely stores, and bad answers are dropped", async () => {
   const hid = await home();
   await db.doc(`households/${hid}/stores/desi`).set({ name: "Desi Bazaar", category: "store", source: "custom", openCount: 0 });

@@ -13,8 +13,10 @@ trap 'api POST "$I/projects/$P/accounts:delete" "{\"localId\":\"$id\"}" >/dev/nu
 S=$(curl -sS "$I/accounts:signInWithPassword?key=$K" -H 'Content-Type: application/json' -d "{\"email\":$(jq .email <<<"$U"),\"password\":\"$W\",\"returnSecureToken\":true}" | jq -r '.idToken // empty')
 [[ -n $S ]] || { echo 'The throwaway account could not sign in.'; exit 1; }
 echo "::add-mask::$S"
-curl -sS -m 70 "https://us-central1-$P.cloudfunctions.net/getNearbyStores" -H "Authorization: Bearer $S" -H 'Content-Type: application/json' -d '{"data":{"country":"US","postalCode":"78701","radiusMeters":12000}}' \
-  | jq -r 'if .result then "Nearby stores found: \(.result.stores | length)" else "Nearby stores failed: \(.)" end'
+for at in US/78701 IN/560001 IN/400050 'GB/LS1 4AP'; do
+  curl -sS -m 70 "https://us-central1-$P.cloudfunctions.net/getNearbyStores" -H "Authorization: Bearer $S" -H 'Content-Type: application/json' -d "{\"data\":{\"country\":\"${at%%/*}\",\"postalCode\":\"${at#*/}\",\"radiusMeters\":12000}}" \
+    | jq -r --arg at "$at" '"Stores near \($at): " + if .result then "\(.result.stores | length), such as \([.result.stores[:4][] | "\(.name) (\(.distanceMeters) m)"] | join(", "))" else "failed: \(.)" end'
+done
 # Generic names only. The pictures go in the log so that a person can look at them.
 N=(Rice Biryani Shoes 'Denim jacket' Clothes Paneer 'Garam masala' Milk 'Toilet paper' Paracetamol 'AA batteries' 'Kala chana' Coriander Atta 'Dish soap' 'T-shirt')
 curl -sS -m 130 "https://us-central1-$P.cloudfunctions.net/findPictures" -H "Authorization: Bearer $S" -H 'Content-Type: application/json' \

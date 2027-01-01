@@ -280,6 +280,27 @@ void main() {
     expect(named('Butter chicken').storeId, 'any');
   });
 
+  testWidgets('after moving to India only local stores are offered, and back again', (t) async {
+    await open(t);
+    Future<void> move(Country c, String postal) async {
+      await app.saveHome(name: 'Home', country: c, postalCode: postal);
+      await t.pumpAndSettle();
+      await tap(t, find.text('Add item'));
+    }
+
+    await move(Country.india, '560001');
+    expect([app.activeStores.isNotEmpty, app.localStores.length, find.widgetWithText(ChoiceChip, 'Costco').evaluate().length], [true, 1, 0]);
+    await tap(t, find.text('More stores'));
+    await tap(t, find.text('Find stores near 560001'));
+    expect(find.text('DMart'), findsOneWidget);
+    await tap(t, find.text('DMart'));
+    expect(find.widgetWithText(ChoiceChip, 'DMart'), findsOneWidget);
+    Navigator.of(t.element(find.text('Which store?'))).pop();
+    await t.pumpAndSettle();
+    await move(Country.us, '78641');
+    expect([find.widgetWithText(ChoiceChip, 'DMart').evaluate().length, app.localStores.any((s) => s.name == 'Costco')], [0, true]);
+  });
+
   testWidgets('a store named in the item is understood', (t) async {
     await open(t);
     await tap(t, find.text('Add item'));

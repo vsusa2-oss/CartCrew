@@ -4,7 +4,7 @@ import { onCall } from "firebase-functions/v2/https";
 import { z } from "zod";
 import { HOUR, HttpsError, PLACES_API_KEY, db, household, normalize, rateLimit, requireString, requireUid } from "./common.js";
 import { CATEGORIES } from "./assistant/engine.js";
-import { lookupStores, mixed } from "./stores.js";
+import { followHome, lookupStores, mixed } from "./stores.js";
 
 const MODEL = "gemini-3.5-flash-lite";
 /** The function signs in as itself, so there is no key to keep. Tests replace this. */
@@ -52,10 +52,11 @@ export const planItems = onCall({ secrets: [PLACES_API_KEY], timeoutSeconds: 60 
   const hid = (await db.doc(`users/${uid}`).get()).get("householdId") as string | undefined;
   const home = hid ? await household(hid).get() : null;
   const country = home?.get("country") ?? "US";
-  const ours = hid ? (await household(hid).collection("stores").limit(40).get()).docs.filter((d) => d.id !== "any") : [];
   // The same search as the app's store picker, so the two share a cache.
   // A first search can be slow. It finishes into the cache, so the next request has it.
   const late = new Promise<never[]>((done) => setTimeout(done, 7000, []));
+  if (hid) await Promise.race([late, followHome(hid, uid).catch(() => {})]);
+  const ours = hid ? (await household(hid).collection("stores").get()).docs.filter((d) => d.id !== "any" && !d.get("away")).slice(0, 40) : [];
   const near = !home?.exists ? [] : await Promise.race([late, lookupStores(uid, { country, postalCode: home.get("postalCode"), radiusMeters: 12_000 }, mixed).then((r) => r.stores, () => [])]);
   const known = new Set(ours.flatMap((d) => [d.get("placeId"), normalize(d.get("name"))]));
   const stores = [

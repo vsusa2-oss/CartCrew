@@ -108,6 +108,8 @@ test("home stock can only be restocked once; feed and counts are read-only", asy
   await assertFails(setDoc(doc(ana, `${P}/activityLogs/x`), { summary: "fake" }));
   await assertFails(updateDoc(doc(ana, `${P}/stores/any`), { openCount: 9 }));
   await assertSucceeds(setDoc(doc(ana, `${P}/stores/c1`), { name: "Kirana", category: "store", source: "custom", openCount: 0, colorHex: "#123456" }));
+  await assertSucceeds(setDoc(doc(ana, `${P}/stores/c2`), { name: "DMart", category: "store", source: "custom", openCount: 0, country: "IN" }));
+  await assertFails(setDoc(doc(ana, `${P}/stores/c3`), { name: "Bad", category: "store", source: "custom", openCount: 0, country: "XX" }));
 });
 
 test("the app can't claim an assistant made a change, or approve an assistant itself", async () => {

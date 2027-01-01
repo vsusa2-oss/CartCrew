@@ -162,6 +162,9 @@ class AppState extends ChangeNotifier {
   }
 
   int get pendingCount => items.where((i) => i.pending).length;
+  /// Stores to choose from: those near the home's present address.
+  Iterable<Store> get localStores => stores.where((s) => !s.away);
+
   Store? store(String id) => stores.where((s) => s.id == id).firstOrNull;
   String storeName(String id) => store(id)?.name ?? (id == anyStoreId ? 'Any store' : 'Store');
   StockEntry? stockFor(String name) => stock.where((s) => s.id == stockIdFor(name)).firstOrNull;
@@ -280,6 +283,7 @@ class AppState extends ChangeNotifier {
 
     _homeSubs.add(home.snapshots().listen((d) {
       if (d.exists) household = Household.fromDoc(d);
+      if (d.exists && !d.metadata.hasPendingWrites) _followHome();
       notifyListeners();
     }, onError: fail));
     watch('stores', home.collection('stores'), (d) => stores = d.map(Store.fromDoc).toList());
@@ -429,9 +433,22 @@ class AppState extends ChangeNotifier {
 
   Future<void> saveAssistant(Assistant a) => _userDoc.update({'assistant': a.name});
 
-  Future<void> saveHome({required String name, required Country country, required String postalCode, String? address}) => firestore()
-      .doc('households/${household!.id}')
-      .update({'name': tidy(name), 'country': country.code, 'postalCode': postalCode.trim().toUpperCase(), 'address': address});
+  Future<void> saveHome({required String name, required Country country, required String postalCode, String? address}) async {
+    await firestore()
+        .doc('households/${household!.id}')
+        .update({'name': tidy(name), 'country': country.code, 'postalCode': postalCode.trim().toUpperCase(), 'address': address});
+    _followHome();
+  }
+
+  String? _asked;
+
+  /// A new address needs its stores measured again. Searching there makes the server do it.
+  void _followHome() {
+    final home = household;
+    if (home == null || !home.moved || !online || _asked == home.postalCode) return;
+    _asked = home.postalCode;
+    unawaited(api.nearbyStores(country: home.country, postalCode: home.postalCode).then<void>((_) {}, onError: (Object _) {}));
+  }
 
   /// Everything the phone must allow is asked for once, on its own screen, before anything else can ask.
   bool get askFirst => device.remembersAnswers && prefs.getBool('askedForEverything') != true;

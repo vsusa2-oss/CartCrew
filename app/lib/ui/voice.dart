@@ -122,7 +122,7 @@ class _VoiceSheetState extends State<_VoiceSheet> {
     final planned = _plan?.text == _text.text;
     final List<_Row> found = planned
         ? [for (final i in _plan!.plan.items) (name: i.name, qty: i.qty, notes: i.notes, dish: i.dish, category: i.category, storeId: null, newStore: i.newStore, likely: i.stores)]
-        : [for (final i in parseItems(_text.text, app.stores)) (name: i.name, qty: i.qty, notes: i.notes, dish: null, category: guessCategory(i.name), storeId: i.storeId, newStore: i.newStore, likely: const <LikelyStore>[])];
+        : [for (final i in parseItems(_text.text, app.localStores)) (name: i.name, qty: i.qty, notes: i.notes, dish: null, category: guessCategory(i.name), storeId: i.storeId, newStore: i.newStore, likely: const <LikelyStore>[])];
     final waiting = !planned && _checkable(app);
     final question = planned ? _plan!.plan.question : null;
     final chosen = found.where((i) => !_left.contains(i.name)).toList();
@@ -133,7 +133,7 @@ class _VoiceSheetState extends State<_VoiceSheet> {
       final made = <String, String>{}; // Several items can go to one store that is new to the home.
       String storeOf(_Row i) {
         if (_stores[i.name] case final id?) return id;
-        if (i.newStore case final name?) return made.putIfAbsent(name.toLowerCase(), () => app.lists!.addCustomStore(name));
+        if (i.newStore case final name?) return made.putIfAbsent(name.toLowerCase(), () => app.lists!.addCustomStore(name, app.country));
         final s = i.likely.firstOrNull;
         if (s == null) return i.storeId ?? anyStoreId;
         return s.id ?? made.putIfAbsent(s.nearby!.placeId, () => app.lists!.addNearbyStore(s.nearby!, app.stores));

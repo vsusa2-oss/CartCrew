@@ -62,7 +62,7 @@ export const createHousehold = onCall(async (req) => {
     const { code, ref: codeRef } = await freeCode(tx, householdCode);
     const ref = db.collection("households").doc();
     tx.create(ref, {
-      name, country, postalCode, address, photoUrl, backupCode: code, createdBy: uid, plan: "free",
+      name, country, postalCode, area: `${country}_${postalCode}`, address, photoUrl, backupCode: code, createdBy: uid, plan: "free",
       inviteCountToday: 0, inviteResetAt: Timestamp.fromMillis(Date.now() + DAY), createdAt: FieldValue.serverTimestamp(),
     });
     tx.create(codeRef, { householdId: ref.id, inviteId: null });

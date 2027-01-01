@@ -85,10 +85,10 @@ class Lists {
   }
 
   /// Uses a batch, so if two people restock the same thing offline the rules keep just one list item.
-  Undo restock(StockEntry s) {
+  Undo restock(StockEntry s, String storeId) {
     final ref = _home.collection('items').doc();
     _batch((b) {
-      b.set(ref, _newItem(name: s.name, storeId: s.preferredStoreId, category: s.category));
+      b.set(ref, _newItem(name: s.name, storeId: storeId, category: s.category));
       b.update(_stock(s.id), {'inStock': false});
     }, '${s.name} is already back on the list.');
     return () => _batch((b) {
@@ -97,15 +97,18 @@ class Lists {
     }, "Couldn't undo the restock of ${s.name}.");
   }
 
-  String addCustomStore(String name) {
+  String addCustomStore(String name, Country country) {
     final ref = _home.collection('stores').doc();
-    _send(ref.set({'name': tidy(name), 'category': 'store', 'source': 'custom', 'openCount': 0}), "Couldn't add $name.");
+    _send(ref.set({'name': tidy(name), 'category': 'store', 'source': 'custom', 'country': country.code, 'openCount': 0}), "Couldn't add $name.");
     return ref.id;
   }
 
   String addNearbyStore(NearbyStore s, Iterable<Store> existing) {
     final id = s.placeId.replaceAll('/', '_');
-    if (!existing.any((e) => e.id == id)) {
+    final old = existing.where((e) => e.id == id).firstOrNull;
+    if (old != null && old.away) {
+      _send(_home.collection('stores').doc(id).update({'away': false, 'distanceMeters': s.distanceMeters}), "Couldn't add ${s.name}.");
+    } else if (old == null) {
       _send(_home.collection('stores').doc(id).set({
         'name': s.name, 'category': s.category, 'source': s.source, 'placeId': s.placeId,
         'distanceMeters': s.distanceMeters, 'lat': s.lat, 'lng': s.lng, 'openCount': 0,

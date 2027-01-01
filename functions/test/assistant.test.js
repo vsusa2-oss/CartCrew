@@ -65,7 +65,7 @@ before(() => assert.ok(process.env.FIRESTORE_EMULATOR_HOST, "run with npm test")
 after(() => db.terminate());
 beforeEach(async () => {
   for (const c of await db.listCollections()) await db.recursiveDelete(c);
-  await db.doc(H).set({ name: "Home", country: "US", postalCode: "78641", plan: "FREE" });
+  await db.doc(H).set({ name: "Home", country: "US", postalCode: "78641", area: "US_78641", plan: "FREE" });
   for (const [uid, displayName, role] of [["ana", "Ana", "ADMIN"], ["ben", "Ben", "MEMBER"]]) {
     await db.doc(`users/${uid}`).set({ displayName, householdId: "h1" });
     await db.doc(`${H}/members/${uid}`).set({ displayName, role });
@@ -73,6 +73,15 @@ beforeEach(async () => {
   for (const [id, name, category, distanceMeters] of [["any", "Any store", "any"], ["heb", "H-E-B", "supermarket", 900], ["cvs", "CVS Pharmacy", "pharmacy", 500], ["wal", "Walmart Supercenter", "supermarket", 3000], ["ind", "Indian Bazaar", "grocery", 7000]]) {
     await db.doc(`${H}/stores/${id}`).set({ name, category, source: "custom", openCount: 0, ...(distanceMeters ? { distanceMeters } : {}) });
   }
+});
+
+test("stores left behind by a move are not offered, but their lists stay", async () => {
+  await run("add_items", { items: [{ name: "Milk", store: "heb" }] });
+  for (const id of ["heb", "cvs"]) await db.doc(`${H}/stores/${id}`).update({ away: true });
+  assert.ok(!(await run("mark_not_available", { item: "milk" })).alternatives.includes("CVS Pharmacy"));
+  await assert.rejects(run("add_items", { items: [{ name: "Bread", store: "heb" }] }), /no store called/);
+  await run("add_items", { items: [{ name: "Bread", store: "heb" }], createMissingStores: true });
+  assert.equal((await db.collection(`${H}/stores`).where("country", "==", "US").get()).size, 1);
 });
 
 test("names match the way people say them", () => {

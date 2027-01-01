@@ -41,7 +41,8 @@ class StockTab extends StatelessWidget {
 
 void _restock(BuildContext context, StockEntry s) {
   final app = AppState.read(context);
-  showUndo(context, '${s.name} is back on the list for ${app.storeName(s.preferredStoreId)}', app.lists!.restock(s));
+  final at = app.store(s.preferredStoreId)?.away ?? false ? anyStoreId : s.preferredStoreId;
+  showUndo(context, '${s.name} is back on the list for ${app.storeName(at)}', app.lists!.restock(s, at));
 }
 
 class _StockCard extends StatelessWidget {

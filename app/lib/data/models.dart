@@ -116,7 +116,8 @@ class Store {
   Store.fromDoc(Doc d)
     : id = d.id,
       name = d.data()!['name'] as String? ?? '',
-      distanceMeters = (d.data()!['distanceMeters'] as num?)?.toInt(),
+      away = d.data()!['away'] == true,
+      distanceMeters = d.data()!['away'] == true ? null : (d.data()!['distanceMeters'] as num?)?.toInt(),
       placeId = d.data()!['source'] == 'places' ? d.data()!['placeId'] as String? : null,
       lat = (d.data()!['lat'] as num?)?.toDouble(),
       lng = (d.data()!['lng'] as num?)?.toDouble();
@@ -124,6 +125,9 @@ class Store {
   final String id, name;
   final int? distanceMeters;
   final String? placeId;
+
+  /// Left behind when the home moved. Its items still show, but nothing new is offered there.
+  final bool away;
   final double? lat, lng;
 
   Uri get mapsUri => Uri.https('www.google.com', '/maps/search/', {
@@ -249,11 +253,16 @@ class Household {
       country = Country.parse(d.data()!['country']),
       postalCode = d.data()!['postalCode'] as String? ?? '',
       code = d.data()!['backupCode'] as String? ?? '',
+      area = d.data()!['area'] as String?,
       address = d.data()!['address'] as String?,
       photoUrl = d.data()!['photoUrl'] as String?;
   final String id, name, postalCode, code;
   final Country country;
   final String? address, photoUrl;
+
+  /// The place the home's stores were last measured from, written by the server.
+  final String? area;
+  bool get moved => area != '${country.code}_$postalCode';
 }
 
 const _publicUrl = String.fromEnvironment('PUBLIC_URL');
