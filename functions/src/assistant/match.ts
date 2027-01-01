@@ -1,15 +1,17 @@
 /** Fuzzy matching for spoken names. Names are compared as data only and never interpreted. */
 const STOP = new Set(["the", "a", "an", "some", "of", "my", "our"]);
 
-const stem = (w: string) =>
-  w.length > 4 && w.endsWith("ies") ? w.slice(0, -3) + "y"
-  : w.length > 4 && /(oes|ses|xes|ches|shes)$/.test(w) ? w.slice(0, -2)
-  : w.length > 3 && w.endsWith("s") && !/(ss|us|is)$/.test(w) ? w.slice(0, -1)
-  : w;
+/** Gives one and many the same ending, for comparing only: "cookie" and "cookies", "shoe" and "shoes", "berry" and "berries". */
+const stem = (w: string) => {
+  const one = w.length > 3 && w.endsWith("s") && !/(ss|us|is)$/.test(w) ? w.slice(0, -1) : w;
+  return one.replace(/([sxzoi]|ch|sh)e$/, "$1").replace(/(.)y$/, "$1i");
+};
+/** "Crème" is "creme". Only Latin accents go, because Indic vowel signs are part of the word. */
+const plain = (s: string) => s.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").normalize("NFKC").toLowerCase();
 
 export function tokens(s: string): Set<string> {
   // \p{M} keeps vowel signs, so Hindi and other Indic names stay whole words.
-  const words = s.normalize("NFKC").toLowerCase().replace(/['’]/g, "").replace(/[^\p{L}\p{M}\p{N}]+/gu, " ").trim().split(" ").filter(Boolean);
+  const words = plain(s).replace(/['’]/g, "").replace(/[^\p{L}\p{M}\p{N}]+/gu, " ").trim().split(" ").filter(Boolean);
   const kept = words.filter((w) => !STOP.has(w));
   return new Set((kept.length ? kept : words).map(stem));
 }

@@ -292,7 +292,12 @@ void main() {
   });
 
   test('what counts as the same thing', () {
-    expect({for (final n in ['Eggs', 'egg', 'the eggs']) itemKey(n)}, hasLength(1));
+    for (final same in [['Eggs', 'egg', 'the eggs'], ['Cookies', 'cookie'], ['Shoes', 'shoe'], ['Cheeses', 'cheese'], ['Berries', 'berry'], ['Boxes', 'box'], ['Crème fraîche', 'creme fraiche']]) {
+      expect({for (final n in same) itemKey(n)}, hasLength(1), reason: '$same');
+    }
+    for (final (a, b) in [('can', 'cane'), ('tap', 'tape'), ('cap', 'cape')]) {
+      expect(itemKey(a), isNot(itemKey(b)));
+    }
     expect(itemKey('Milk 1 gallon'), isNot(itemKey('Milk 2 gallons')));
     const food = Category.groceries, wear = Category.clothing;
     expect([sameKind('2%, For kheer', food, '2%', food), sameKind('2%', food, null, food), sameKind('2%', food, 'organic', food)], [true, true, false]);

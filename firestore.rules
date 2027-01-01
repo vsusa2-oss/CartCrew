@@ -78,7 +78,7 @@ service cloud.firestore {
       match /items/{iid} {
         function validItem(d) {
           return d.keys().hasOnly(['name', 'nameLower', 'storeId', 'category', 'status', 'addedBy', 'updatedBy', 'updatedAt',
-              'qty', 'notes', 'photoUrl', 'linkUrl', 'boughtBy', 'boughtAt', 'dismissedBy', 'alsoTappedBy', 'source', 'askedBy', 'combined'])
+              'qty', 'notes', 'photoUrl', 'linkUrl', 'boughtBy', 'boughtAt', 'dismissedBy', 'alsoTappedBy', 'source', 'askedBy', 'combined', 'mergedInto', 'purgeAt'])
             // Only the server may say that an assistant did it.
             && d.source in ['app', 'in_app_voice']
             && str(d, 'name', 120) && d.name.size() >= 2 && str(d, 'nameLower', 150)
@@ -90,9 +90,9 @@ service cloud.firestore {
         // The state machine. A second shopper's BOUGHT lands on an already-BOUGHT item and is
         // refused here, so the first credit always survives, even from an offline queue.
         function validTransition(a, b) {
-          return (a.status == b.status && purchaseUntouched())
-            || (a.status == 'TO_BUY' && b.status == 'BOUGHT' && b.boughtBy == uid() && b.boughtAt == request.time)
-            || (a.status == 'TO_BUY' && b.status == 'NOT_AVAILABLE' && purchaseUntouched())
+          return (a.status == b.status && a.status != 'COMBINED' && purchaseUntouched())
+            || (a.status in ['TO_BUY', 'COMBINED'] && b.status == 'BOUGHT' && b.boughtBy == uid() && b.boughtAt == request.time)
+            || (a.status in ['TO_BUY', 'COMBINED'] && b.status == 'NOT_AVAILABLE' && purchaseUntouched())
             || (a.status == 'TO_BUY' && b.status == 'NO_LONGER_NEEDED' && b.dismissedBy == uid() && purchaseUntouched())
             || (a.status in ['NOT_AVAILABLE', 'NO_LONGER_NEEDED'] && b.status == 'TO_BUY' && purchaseUntouched())
             || (a.status == 'BOUGHT' && b.status == 'TO_BUY' && a.boughtBy == uid() && b.boughtBy == null && b.boughtAt == null);
@@ -106,13 +106,13 @@ service cloud.firestore {
         allow read: if isMember(hid);
         allow create: if isMember(hid) && validItem(request.resource.data)
           && request.resource.data.status == 'TO_BUY' && request.resource.data.addedBy == uid()
-          && !request.resource.data.keys().hasAny(['askedBy', 'combined']) // only the server combines items
+          && !request.resource.data.keys().hasAny(['askedBy', 'combined', 'mergedInto', 'purgeAt']) // only the server combines items
           && request.resource.data.get('boughtBy', null) == null && request.resource.data.get('alsoTappedBy', []).size() == 0;
         allow update: if isMember(hid) && (ownTapOnly()
-          || (validItem(request.resource.data) && !changed().hasAny(['addedBy', 'alsoTappedBy', 'askedBy', 'combined'])
+          || (validItem(request.resource.data) && !changed().hasAny(['addedBy', 'alsoTappedBy', 'askedBy', 'combined', 'mergedInto', 'purgeAt'])
               && validTransition(resource.data, request.resource.data)));
         // Whoever deletes an item stamps it first, so the activity feed can say who did it.
-        allow delete: if isMember(hid) && resource.data.updatedBy == uid();
+        allow delete: if isMember(hid) && resource.data.updatedBy == uid() && resource.data.status != 'COMBINED';
       }
 
       match /homeStock/{stkId} {

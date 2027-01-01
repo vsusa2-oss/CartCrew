@@ -91,7 +91,7 @@ function together(a: Doc, b: Doc) {
   return { qty, notes, askedBy, linkUrl: a.get("linkUrl") ?? b.get("linkUrl") ?? null, photoUrl: a.get("photoUrl") ?? b.get("photoUrl") ?? null };
 }
 
-/** One open item for one thing at one shop, with everyone who asked for it. Bought items never count. itemMerges keeps what each was for 30 days. */
+/** One open item for one thing at one shop, with everyone who asked for it. Bought items never count. The others stay for 30 days as COMBINED, on no list, so a tick from a phone that was offline still counts. */
 export async function tidyItems(hid: string, storeId?: string) {
   const home = household(hid), open = home.collection("items").where("status", "==", "TO_BUY");
   const combined = await db.runTransaction(async (tx) => {
@@ -104,8 +104,7 @@ export async function tidyItems(hid: string, storeId?: string) {
       const k = kept[i], now = together(k, d)!, combinedIds = [...(k.get("combined") ?? []), d.id];
       // Later twins are compared with what this one has become.
       kept[i] = { id: k.id, ref: k.ref, get: (f: string) => (f === "combined" ? combinedIds : f in now ? now[f as keyof typeof now] : k.get(f)) } as Doc;
-      tx.set(home.collection("itemMerges").doc(d.id), { ...d.data(), into: k.id, purgeAt: Timestamp.fromMillis(Date.now() + 30 * DAY) });
-      tx.delete(d.ref);
+      tx.update(d.ref, { status: "COMBINED", mergedInto: k.id, purgeAt: Timestamp.fromMillis(Date.now() + 30 * DAY) });
       n++;
     }
     for (const k of kept) if (k.get("combined") && !docs.includes(k as (typeof docs)[0])) {
@@ -114,6 +113,26 @@ export async function tidyItems(hid: string, storeId?: string) {
     return n;
   });
   if (combined) logger.info("Items combined", { combined });
+}
+
+/** Someone ticked an item that had been combined meanwhile. The one on the list gets the tick, or the credit for a second shopper. */
+export async function forwardTick(hid: string, iid: string) {
+  const items = household(hid).collection("items");
+  await db.runTransaction(async (tx) => {
+    const mine = await tx.get(items.doc(iid));
+    if (!mine.get("mergedInto") || !["BOUGHT", "NOT_AVAILABLE"].includes(mine.get("status"))) return;
+    let real = mine;
+    while (real.get("mergedInto")) real = await tx.get(items.doc(real.get("mergedInto")));
+    const status = mine.get("status") as string, f = (name: string) => mine.get(name) ?? null;
+    // Deleted meanwhile, but it was bought, so it counts by itself.
+    if (!real.exists && status === "BOUGHT") return void tx.update(mine.ref, { mergedInto: FieldValue.delete(), purgeAt: FieldValue.delete() });
+    if (real.get("status") === "TO_BUY") {
+      tx.update(real.ref, { status, updatedBy: f("updatedBy"), updatedAt: f("updatedAt"), source: f("source"), ...(status === "BOUGHT" ? { boughtBy: f("boughtBy"), boughtAt: f("boughtAt") } : {}) });
+    } else if (real.get("status") === "BOUGHT" && status === "BOUGHT" && real.get("boughtBy") !== f("boughtBy")) {
+      tx.update(real.ref, { alsoTappedBy: FieldValue.arrayUnion(f("boughtBy")) });
+    }
+    tx.update(mine.ref, { status: "COMBINED", boughtBy: null, boughtAt: null });
+  });
 }
 
 export const onStoreCreated = onDocumentCreated({ document: "households/{hid}/stores/{sid}", retry: true }, (event) => tidyStores(event.params.hid));

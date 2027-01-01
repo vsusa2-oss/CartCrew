@@ -280,10 +280,10 @@ erDiagram
 ### One entry for each thing
 
 - **Shops.** Two entries with the same name within 500 metres become one (`functions/src/tidy.ts`). An admin can take them apart again.
-- **Items.** When several people ask for the same thing at the same shop, by app, voice or assistant, `onItemWritten` keeps one item with every name (`askedBy`) and every different amount ("2 gallons + 1 gallon"). The app shows it that way at once, also offline. A different size or brand stays separate. Only items still to buy count, so a bought item can always be added again. `itemMerges` keeps the originals for 30 days.
+- **Items.** When several people ask for the same thing at the same shop, by app, voice or assistant, `onItemWritten` keeps one item with every name (`askedBy`) and every different amount ("2 gallons + 1 gallon"). The app shows it that way at once, also offline. A different size or brand stays separate. Only items still to buy count, so a bought item can always be added again. The others stay for 30 days as `COMBINED`, on no list, so a tick from a phone that was offline still counts.
 - **Asking first.** An item that is on another shop's list, or in stock at home, is pointed out before it is added, and can still be added.
 
-The server also keeps collections that no phone can open: `storeMerges` and `itemMerges` inside each home, and `oauthTokens`, `oauthClients`, `joinCodes`, `rateLimits`, `idempotency`, `storeCache` and `notifyBatches`.
+The server also keeps collections that no phone can open: `storeMerges` inside each home, and `oauthTokens`, `oauthClients`, `joinCodes`, `rateLimits`, `idempotency`, `storeCache` and `notifyBatches`.
 
 ## 6. From code to phones
 

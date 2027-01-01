@@ -84,6 +84,10 @@ class Home {
     const rows = (await this.items(statuses)).filter((i) => !storeId || i.storeId === storeId);
     const exact = rows.find((i) => i.id === query);
     if (exact) return exact;
+    // An id from an earlier answer may have been combined with someone else's item since.
+    const into = /^[A-Za-z0-9]{20}$/.test(query) && (await this.ref.collection("items").doc(query).get()).get("mergedInto");
+    const kept = into && rows.find((i) => i.id === into);
+    if (kept) return kept;
     const p = pick(query, rows, (i) => i.name);
     if (p.kind === "one") return p.value;
     if (p.kind === "many") {

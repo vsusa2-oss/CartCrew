@@ -60,15 +60,21 @@ enum Country {
 String tidy(String s) => s.trim().replaceAll(RegExp(r'\s+'), ' ');
 String normalize(String name) => tidy(name).toLowerCase();
 
-String _stem(String w) =>
-    w.length > 4 && w.endsWith('ies') ? '${w.substring(0, w.length - 3)}y'
-    : w.length > 4 && RegExp(r'(oes|ses|xes|ches|shes)$').hasMatch(w) ? w.substring(0, w.length - 2)
-    : w.length > 3 && w.endsWith('s') && !RegExp(r'(ss|us|is)$').hasMatch(w) ? w.substring(0, w.length - 1)
-    : w;
+String _stem(String w) {
+  final one = w.length > 3 && w.endsWith('s') && !RegExp(r'(ss|us|is)$').hasMatch(w) ? w.substring(0, w.length - 1) : w;
+  return one.replaceFirstMapped(RegExp(r'([sxzoi]|ch|sh)e$'), (m) => m[1]!).replaceFirstMapped(RegExp(r'(.)y$'), (m) => '${m[1]}i');
+}
+
+const _accents = {'àáâãäåāă': 'a', 'çćč': 'c', 'èéêëēęě': 'e', 'ìíîïī': 'i', 'ñńň': 'n', 'òóôõöō': 'o', 'śšş': 's', 'ùúûüūů': 'u', 'ýÿ': 'y', 'źžż': 'z'};
+String _plain(String s) {
+  var out = s.toLowerCase().replaceAll(RegExp('[\u0300-\u036f]'), '');
+  _accents.forEach((from, to) => out = out.replaceAll(RegExp('[$from]'), to));
+  return out;
+}
 
 /// "Eggs", "egg" and "the eggs" are one thing to buy. Must match itemKey() in functions/src/assistant/match.ts.
 String itemKey(String name) {
-  final words = name.toLowerCase().replaceAll(RegExp("['’]"), '').split(RegExp(r'[^\p{L}\p{M}\p{N}]+', unicode: true)).where((w) => w.isNotEmpty).toList();
+  final words = _plain(name).replaceAll(RegExp("['’]"), '').split(RegExp(r'[^\p{L}\p{M}\p{N}]+', unicode: true)).where((w) => w.isNotEmpty).toList();
   final kept = words.where((w) => !const {'the', 'a', 'an', 'some', 'of', 'my', 'our'}.contains(w)).toList();
   final key = {for (final w in kept.isEmpty ? words : kept) _stem(w)}.join();
   return key.isEmpty ? normalize(name) : key;

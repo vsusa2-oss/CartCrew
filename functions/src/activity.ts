@@ -6,7 +6,7 @@ import { type Change, type DocumentSnapshot, type FirestoreEvent, onDocumentCrea
 import { onCall } from "firebase-functions/v2/https";
 import { onTaskDispatched } from "firebase-functions/v2/tasks";
 import { DAY, FieldValue, HttpsError, Timestamp, db, household, normalize, requireId, requireMember, requireUid, stockId } from "./common.js";
-import { forwardItem, tidyItems } from "./tidy.js";
+import { forwardItem, forwardTick, tidyItems } from "./tidy.js";
 
 type Log = { type: string; actorUid: string; actorName: string; summary: string; itemId?: string; storeId?: string; source?: string; plan?: string };
 
@@ -19,13 +19,14 @@ export function addLog(tx: Transaction, hid: string, id: string, { plan, ...log 
   });
 }
 
-type Item = { combined?: string[]; linkUrl?: string | null; photoUrl?: string | null; name: string; nameLower: string; storeId: string; status: string; category: string; updatedBy: string; boughtBy?: string | null; boughtAt?: Timestamp | null; alsoTappedBy?: string[]; source?: string; qty?: string | null; notes?: string | null };
+type Item = { combined?: string[]; mergedInto?: string; linkUrl?: string | null; photoUrl?: string | null; name: string; nameLower: string; storeId: string; status: string; category: string; updatedBy: string; boughtBy?: string | null; boughtAt?: Timestamp | null; alsoTappedBy?: string[]; source?: string; qty?: string | null; notes?: string | null };
 
 /** Owns openCount and the activity feed for every item change, including ones synced from an offline queue. */
 export const onItemWritten = onDocumentWritten({ document: "households/{hid}/items/{iid}", retry: true }, async (event) => {
   await recordChange(event);
   const before = event.data?.before.data() as Item | undefined, after = event.data?.after.data() as Item | undefined;
   const changed = (["status", "storeId", "name", "qty", "notes", "linkUrl", "photoUrl"] as const).some((f) => (before?.[f] ?? null) !== (after?.[f] ?? null));
+  if (after?.mergedInto && changed) await forwardTick(event.params.hid, event.params.iid);
   if (after?.status === "TO_BUY" && changed) await tidyItems(event.params.hid, after.storeId);
 });
 
@@ -48,7 +49,7 @@ async function recordChange(event: FirestoreEvent<Change<DocumentSnapshot> | und
     });
   }
   // The person who asked is in the feed already, when their own item was added.
-  if (!after ? (await household(hid).collection("itemMerges").doc(iid).get()).exists : before && before.combined?.length !== after.combined?.length) return;
+  if ((after ?? before)!.mergedInto || (before && after && before.combined?.length !== after.combined?.length)) return;
   // Combining two entries for one shop is housekeeping, not something a person did.
   const shop = async (id?: string) => (id ? (await household(hid).collection("stores").doc(id).get()).get("mergedInto") as string | undefined : undefined);
   if (after && before && before.storeId !== after.storeId && before.status === after.status && await shop(before.storeId) === after.storeId) return;

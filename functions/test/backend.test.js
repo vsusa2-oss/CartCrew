@@ -416,7 +416,7 @@ test("the same item from several people is on a list once, with every name and a
   assert.deepEqual(milk.qty.toLowerCase().split(" + ").sort(), ["1 gallon", "2 gallons"]);
   assert.equal(milk.notes, "For kheer");
   // What was there before is kept, and a bought one never counts.
-  assert.equal((await h.collection("itemMerges").get()).size, 2);
+  assert.equal((await items.where("status", "==", "COMBINED").get()).size, 2);
   assert.equal((await items.doc("old").get()).get("status"), "BOUGHT");
   // Another brand or another shop is another thing to buy.
   await items.doc(milk.id).update({ notes: "2%", updatedBy: "ana" });
