@@ -5,6 +5,7 @@
   "main": "lib/index.js",
   "scripts": {
     "build": "tsc",
+    "pretest": "cp -n secret.local.example .secret.local || true",
     "test": "cd .. && firebase emulators:exec --project demo-cartcrew --only auth,firestore,functions 'npm --prefix functions run test:unit'",
     "test:unit": "node --test --test-concurrency=1 test/*.test.js"
   },
