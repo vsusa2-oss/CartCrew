@@ -97,6 +97,10 @@ async function family(browser, code) {
   });
   await must("join with the home code as a member", async () => {
     const home = (await db.collection("households").where("country", "==", code).get()).docs[0];
+    await kid.type("6-character code", home.get("backupCode") === "AAAAAA" ? "BBBBBB" : "AAAAAA");
+    await kid.tap("Join with code");
+    await kid.sees(/No home uses that code/);
+    await kid.hides(/\[\d{3}\]/); // the web SDK adds the HTTP status to messages
     await kid.type("6-character code", home.get("backupCode"));
     await kid.tap("Join with code");
     await kid.sees(/All stocked up/);

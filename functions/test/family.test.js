@@ -1,6 +1,5 @@
 // The tester: whole families in the US, the UK and India use CartCrew from sign-up to account deletion.
 // Everyone signs in with a made-up phone number and goes through the same rules and functions as the app.
-// A case marked `todo` is a known bug: it is reported but doesn't block a release. Remove the mark with the fix.
 const { test, before, after } = require("node:test");
 const assert = require("node:assert/strict");
 const { isDeepStrictEqual } = require("node:util");
@@ -311,7 +310,7 @@ test("moving the home from the US to India", async (t) => {
     await shops(us);
     assert.deepEqual([(await mover.get("stores/osm_US_0")).away, (await mover.get("stores/osm_IN_0")).away], [false, true]);
   });
-  await step("a home can't be saved with another country's postal code", () => denied(fs.updateDoc(mover.at(""), { country: "GB", postalCode: "560001" })), { todo: "known bug" });
+  await step("a home can't be saved with another country's postal code", () => denied(fs.updateDoc(mover.at(""), { country: "GB", postalCode: "560001" })));
 });
 
 test("one person in a US home and an Indian home", async (t) => {
@@ -363,18 +362,18 @@ test("smaller checks", async (t) => {
     const id = await p.add("Cereal"), go = (toStatus) => p.call("transitionItemStatus", { householdId: p.hid, itemId: id, toStatus });
     await go("BOUGHT"); await go("TO_BUY");
     assert.notEqual((await p.get(`homeStock/${stockId("cereal")}`))?.inStock, true);
-  }, { todo: "known bug" });
+  });
   await step("nobody can record that someone else bought a thing", () =>
-    denied(fs.setDoc(q.at("homeStock/fake"), { name: "Cake", nameLower: "cake", category: "groceries", preferredStoreId: "any", lastBoughtBy: p.uid, lastBoughtAt: now(), inStock: true })), { todo: "known bug" });
+    denied(fs.setDoc(q.at("homeStock/fake"), { name: "Cake", nameLower: "cake", category: "groceries", preferredStoreId: "any", lastBoughtBy: p.uid, lastBoughtAt: now(), inStock: true })));
   await step("someone who is already in the home can't be invited again", () =>
-    assert.rejects(p.call("sendPhoneInvite", { householdId: p.hid, phoneE164: q.phone, role: "MEMBER" })), { todo: "known bug" });
+    assert.rejects(p.call("sendPhoneInvite", { householdId: p.hid, phoneE164: q.phone, role: "MEMBER" })));
   await step("an assistant gives the day in the family's own time zone", async () => {
     // 7 pm on New Year's Eve in Texas is already 2027 in UTC.
     await admin.doc(`households/${p.hid}/homeStock/late`).set({ name: "Fireworks", nameLower: "fireworks", category: "other", preferredStoreId: "any", lastBoughtBy: p.uid, lastBoughtAt: Timestamp.fromDate(new Date("2027-01-01T01:00:00Z")), inStock: true });
     assert.match((await p.say("check_home_stock", { name: "fireworks" })).spoken, /2026-12-31/);
-  }, { todo: "known bug" });
+  });
   await step("an item that is unavailable can still be cancelled by voice", async () => {
     await p.change(await p.add("Blue tie"), { status: "NOT_AVAILABLE" });
     await p.say("delete_item", { item: "blue tie" });
-  }, { todo: "known bug" });
+  });
 });
