@@ -179,7 +179,7 @@ test("text messages are limited per phone and per IP", async () => {
   const sms = (phone, ip) => fns.limitOtpSms.run({ additionalUserInfo: { phoneNumber: phone }, ipAddress: ip });
   for (let i = 0; i < 5; i++) await sms(A, `1.1.1.${i}`);
   await assert.rejects(sms(A, "1.1.1.9"), (e) => e.code === "resource-exhausted" && e.details.retryAfter > 3500);
-  for (let i = 0; i < 10; i++) await sms(`+1512555020${i}`, "2.2.2.2");
+  for (let i = 0; i < 30; i++) await sms(`+151255502${String(i).padStart(2, "0")}`, "2.2.2.2");
   await fails(sms("+15125550299", "2.2.2.2"), "resource-exhausted");
 });
 

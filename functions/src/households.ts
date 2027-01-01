@@ -357,5 +357,6 @@ export const cleanupExpiredInvites = onSchedule("every 1 hours", async () => {
 export const limitOtpSms = beforeSmsSent(async (event) => {
   const phone = event.additionalUserInfo?.phoneNumber;
   if (phone) await rateLimit(`otp:phone:${phone}`, 5, HOUR);
-  if (event.ipAddress) await rateLimit(`otp:ip:${event.ipAddress}`, 10, HOUR);
+  // A whole family often registers on one Wi-Fi.
+  if (event.ipAddress) await rateLimit(`otp:ip:${event.ipAddress}`, 30, HOUR);
 });

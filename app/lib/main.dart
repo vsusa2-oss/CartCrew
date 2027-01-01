@@ -3,6 +3,7 @@ import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/semantics.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -38,7 +39,9 @@ Future<void> main() async {
   }
   await Firebase.initializeApp(options: options);
   if (_emulators.isNotEmpty) {
+    SemanticsBinding.instance.ensureSemantics(); // Lets browser tests find the controls.
     await FirebaseAuth.instance.useAuthEmulator(_emulators, 9099);
+    await FirebaseAuth.instance.setSettings(appVerificationDisabledForTesting: true);
     FirebaseFirestore.instance.useFirestoreEmulator(_emulators, 8080);
     FirebaseFunctions.instance.useFunctionsEmulator(_emulators, 5001);
   }

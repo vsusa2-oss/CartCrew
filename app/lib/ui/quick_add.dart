@@ -28,7 +28,8 @@ class _ItemSheetState extends State<_ItemSheet> {
   late final _qty = TextEditingController(text: _item?.qty);
   late final _notes = TextEditingController(text: _item?.notes);
   late final _link = TextEditingController(text: _item?.linkUrl);
-  late String? _storeId = _item?.storeId ?? widget.storeId;
+  // A home without stores has only one choice, so it's already made.
+  late String? _storeId = _item?.storeId ?? widget.storeId ?? (AppState.read(context).stores.every((s) => s.id == anyStoreId) ? anyStoreId : null);
   late Category? _category = _item?.category;
   late String? _photoUrl = _item?.photoUrl;
   String? _dismissedWarning;
