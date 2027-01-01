@@ -3,11 +3,14 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../data/app_state.dart';
 import '../data/services.dart';
 import 'phone_field.dart';
 import 'widgets.dart';
+
+final _privacy = Uri.parse('https://github.com/vsusa2-oss/CartCrew#your-information-read-this-before-you-install');
 
 class SignInScreen extends StatelessWidget {
   const SignInScreen({super.key});
@@ -64,6 +67,7 @@ class SignInScreen extends StatelessWidget {
                 const Row(spacing: 12, children: [Expanded(child: Divider()), Text('or'), Expanded(child: Divider())]),
                 ActionButton(label: 'Continue with Google', outlined: true, onPressed: app.online ? app.auth.google : null),
                 TextButton(onPressed: app.online ? () => _email(context) : null, child: const Text('Email me a sign-in link')),
+                TextButton(onPressed: () => launchUrl(_privacy, mode: LaunchMode.externalApplication), child: const Text('What CartCrew keeps and who can see it')),
               ]),
             ),
           ),

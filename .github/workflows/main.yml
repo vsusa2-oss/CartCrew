@@ -110,4 +110,4 @@ jobs:
         with: { name: screenshot, path: screenshot.png }
       - name: Publish the download
         env: { GH_TOKEN: "${{ github.token }}" }
-        run: gh release create "build-${{ github.run_number }}" CartCrew.apk --title "CartCrew for Android, build ${{ github.run_number }}" --notes "Sandbox build. Open CartCrew.apk on an Android phone to install it." --latest
+        run: gh release create "build-${{ github.run_number }}" CartCrew.apk --title "CartCrew for Android, build ${{ github.run_number }}" --notes-file .github/release-notes.md --latest
