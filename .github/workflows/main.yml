@@ -57,8 +57,53 @@ jobs:
       - run: scripts/prepare.sh
       - uses: actions/download-artifact@v8
         with: { name: web, path: dist }
+      - run: scripts/android.sh
       - name: Deploy
         run: |
           deploy() { functions/node_modules/.bin/firebase deploy --project "$PROJECT" --non-interactive --force; }
           # Google's event delivery can need a few minutes the first time.
           deploy || { sleep 120; deploy; }
+  apk:
+    needs: deploy
+    runs-on: ubuntu-latest
+    permissions: { contents: read, id-token: write }
+    steps:
+      - uses: actions/checkout@v7
+      - run: |
+          cat deploy.env >> "$GITHUB_ENV"
+          . ./deploy.env; printf 'LINK_HOST=%s.web.app\nAUTH_HOST=%s.firebaseapp.com\n' "$PROJECT" "$PROJECT" >> "$GITHUB_ENV"
+      - uses: actions/setup-java@v6
+        with: { distribution: temurin, java-version: 21 }
+      - name: Install Flutter
+        run: |
+          git clone --depth 1 --branch 3.50.4 https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+      - uses: google-github-actions/auth@v3
+        with:
+          project_id: ${{ env.PROJECT }}
+          service_account: github-deploy@${{ env.PROJECT }}.iam.gserviceaccount.com
+          workload_identity_provider: projects/${{ env.PROJECT_NUMBER }}/locations/global/workloadIdentityPools/github/providers/cartcrew
+          create_credentials_file: true
+      - uses: google-github-actions/setup-gcloud@v3
+      - run: scripts/android.sh
+      - run: flutter build apk --release --build-number ${{ github.run_number }} --dart-define-from-file=firebase.env.json
+        working-directory: app
+      - run: cp app/build/app/outputs/flutter-apk/app-release.apk CartCrew.apk
+      - uses: actions/upload-artifact@v7
+        with: { name: apk, path: CartCrew.apk }
+  # Runs without access to the Google project.
+  try-apk:
+    needs: apk
+    runs-on: ubuntu-latest
+    permissions: { contents: write }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with: { name: apk }
+      - run: scripts/try-apk.sh CartCrew.apk
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with: { name: screenshot, path: screenshot.png }
+      - name: Publish the download
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: gh release create "build-${{ github.run_number }}" CartCrew.apk --title "CartCrew for Android, build ${{ github.run_number }}" --notes "Sandbox build. Open CartCrew.apk on an Android phone to install it." --latest

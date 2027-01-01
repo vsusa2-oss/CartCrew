@@ -2,16 +2,8 @@
 # Creates what `firebase deploy` expects to find. Safe to run again: everything that exists is left alone.
 # Needs PROJECT and a signed-in gcloud.
 set -euo pipefail
-P=$PROJECT
-T=$(gcloud auth print-access-token); echo "::add-mask::$T"
-# api METHOD URL [BODY] [status codes that also count as done]
-api() {
-  local out code
-  out=$(mktemp)
-  code=$(curl -sS -o "$out" -w '%{http_code}' -X "$1" "$2" -H "Authorization: Bearer $T" -H "x-goog-user-project: $P" -H 'Content-Type: application/json' ${3:+-d "$3"})
-  if [[ $code != 2* && " ${4:-} " != *" $code "* ]]; then echo "$1 $2 answered $code" >&2; cat "$out" >&2; return 1; fi
-  cat "$out"
-}
+cd "$(dirname "$0")/.."
+. scripts/api.sh
 
 gcloud firestore databases describe --project "$P" &>/dev/null || gcloud firestore databases create --project "$P" --location nam5 --quiet
 api GET "https://firebasestorage.googleapis.com/v1alpha/projects/$P/defaultBucket" '' 404 | grep -q '"bucket"' \
