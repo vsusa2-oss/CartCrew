@@ -1,6 +1,6 @@
 name: Check the live sandbox
 on:
-  push: { paths: [scripts/check-live.sh, .github/workflows/check-live.yml] }
+  push: { paths: [scripts/check-live.sh, scripts/check-ai.sh, .github/workflows/check-live.yml] }
   workflow_run: { workflows: [Test and deploy], types: [completed], branches: [main] }
 permissions: { contents: read }
 jobs:
@@ -9,3 +9,17 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - run: . ./deploy.env && scripts/check-live.sh "https://$PROJECT.web.app"
+  dish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions: { contents: read, id-token: write }
+    steps:
+      - uses: actions/checkout@v7
+      - run: cat deploy.env >> "$GITHUB_ENV"
+      - uses: google-github-actions/auth@v3
+        with:
+          project_id: ${{ env.PROJECT }}
+          service_account: github-deploy@${{ env.PROJECT }}.iam.gserviceaccount.com
+          workload_identity_provider: projects/${{ env.PROJECT_NUMBER }}/locations/global/workloadIdentityPools/github/providers/cartcrew
+      - uses: google-github-actions/setup-gcloud@v3
+      - run: scripts/check-ai.sh

@@ -16,7 +16,7 @@ curl -sS -m 70 "https://us-central1-$P.cloudfunctions.net/getNearbyStores" -H "A
   | jq -r 'if .result then "Nearby stores found: \(.result.stores | length)" else "Nearby stores failed: \(.)" end'
 for try in 1 2 3; do
   R=$(curl -sS -m 70 "https://us-central1-$P.cloudfunctions.net/planItems" -H "Authorization: Bearer $S" -H 'Content-Type: application/json' -d '{"data":{"text":"purchase butter chicken and get a denim jacket"}}')
-  if jq -e '.result.items | length > 4' <<<"$R" >/dev/null; then jq -r '.result.items[] | [.name, .qty, .dish, .category] | map(. // "-") | join(" | ")' <<<"$R"; exit; fi
+  if jq -e '.result.items | length > 4' <<<"$R" >/dev/null 2>&1; then jq -r '.result.items[] | [.name, .qty, .dish, .category] | map(. // "-") | join(" | ")' <<<"$R"; exit; fi
   echo "Try $try: ${R:0:300}"; sleep 20
 done
 echo 'Roles of the account that runs the app:'
