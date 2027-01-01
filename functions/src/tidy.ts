@@ -18,7 +18,7 @@ const point = (d: Doc) => (d.get("lat") == null || d.get("lng") == null ? null :
  */
 export async function tidyStores(hid: string) {
   const home = household(hid), stores = home.collection("stores");
-  await db.runTransaction(async (tx) => {
+  const combined = await db.runTransaction(async (tx) => {
     const live = (await tx.get(stores)).docs.filter((d) => d.id !== "any" && !d.get("mergedInto") && !d.get("separate"));
     // A shop with a known place comes first, then the one in use, then the oldest. Shops left behind by a move stay apart.
     live.sort((a, b) => Number(!point(a)) - Number(!point(b)) || (b.get("openCount") ?? 0) - (a.get("openCount") ?? 0) || a.createTime.toMillis() - b.createTime.toMillis());
@@ -32,7 +32,9 @@ export async function tidyStores(hid: string) {
       tx.update(d.ref, { mergedInto: twin.id, away: true });
       tx.set(home.collection("storeMerges").doc(d.id), { into: twin.id, away: !!d.get("away"), itemIds: [], stockIds: [], done: false, at: FieldValue.serverTimestamp() });
     }
+    return live.length - kept.length;
   });
+  if (combined) logger.info("Shops combined", { combined });
   // Also finishes what an earlier run was stopped in.
   for (const m of (await home.collection("storeMerges").where("done", "==", false).get()).docs) {
     while (await moveSome(hid, m.ref)) { /* the next page */ }
