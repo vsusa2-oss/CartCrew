@@ -85,6 +85,8 @@ These matter more as CartCrew moves from a family sandbox to the public.
 | No App Check | Scripts that imitate the app are held back by sign-in and limits, not blocked outright | With the Play Store release, because it needs an app installed from there |
 | Photo links work for anyone who has the link | A shared link can't be limited to the home | Before a public launch |
 | GitHub Actions steps are pinned to versions, not exact copies | A hijacked step could run during publishing | Before a public launch |
+| Shop names from Google Maps are kept with a home's list | Google's terms limit how long its map data may be stored | Before a public launch |
+| Store logos are their owners' trademarks | A public app may need each owner's permission | Before a public launch |
 | No privacy policy or terms | Required by app stores and by privacy laws | Before a public launch |
 | No outside security test | The owner's own review misses things | Before a public launch |
 | No spending alert set from this repository | Unexpected use could cost money | Now, in Google Cloud Billing under Budgets and alerts |
