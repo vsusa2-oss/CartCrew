@@ -1,0 +1,11 @@
+name: Try the released app
+on: { push: { branches: [try-phone] } }
+permissions: { contents: read }
+jobs:
+  phone:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - run: gh release download --pattern CartCrew.apk && scripts/try-apk.sh CartCrew.apk
+        env: { GH_TOKEN: "${{ github.token }}" }
