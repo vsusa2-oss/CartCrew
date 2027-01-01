@@ -298,6 +298,7 @@ class _StorePickerState extends State<_StorePicker> {
             title: Text(s.name), subtitle: Text(app.country.distance(s.distanceMeters)),
             onTap: () => Navigator.pop(context, app.lists!.addNearbyStore(s, app.stores)),
           ),
+        if (nearby.any((s) => s.source == 'places')) const Padding(padding: EdgeInsets.only(top: 8), child: Text('Google Maps')),
         if (nearby.any((s) => s.source == 'osm')) const Padding(padding: EdgeInsets.only(top: 8), child: Text('Store data © OpenStreetMap contributors')),
       ],
     ]);

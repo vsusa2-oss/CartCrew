@@ -28,6 +28,7 @@ const home = async () => {
 const invite = (hid, phone, role = "MEMBER") => call("sendPhoneInvite", "ana", A, { householdId: hid, phoneE164: phone, role });
 const item = (over = {}) => ({ name: "Milk", nameLower: "milk", storeId: "any", category: "groceries", status: "TO_BUY", addedBy: "ana", updatedBy: "ana", updatedAt: Timestamp.now(), alsoTappedBy: [], ...over });
 
+google.token = async () => "test";
 before(() => assert.ok(process.env.FIRESTORE_EMULATOR_HOST, "run with npm test"));
 beforeEach(async () => { for (const c of await db.listCollections()) await db.recursiveDelete(c); });
 after(() => db.terminate());
@@ -219,7 +220,7 @@ test("text messages are limited per phone and per IP", async () => {
   await fails(sms("+15125550299", "2.2.2.2"), "resource-exhausted");
 });
 
-test("store search uses OSM without a Places key, then the cache", async () => {
+test("store search falls back to OSM, then uses the cache", async () => {
   const real = globalThis.fetch; let calls = 0;
   globalThis.fetch = async (url) => {
     calls++;
@@ -231,7 +232,7 @@ test("store search uses OSM without a Places key, then the cache", async () => {
     const one = await call("getNearbyStores", "ana", A, q);
     assert.deepEqual([one.cached, ...one.stores.map((s) => s.name)], [false, "CVS", "H-E-B"]);
     const two = await call("getNearbyStores", "ana", A, q);
-    assert.deepEqual([two.cached, calls], [true, 2]);
+    assert.deepEqual([two.cached, calls], [true, 6]); // the postal code, Google's four kinds of store, then OSM
     await fails(call("getNearbyStores", "ana", A, { country: "US", lat: 999, lng: 0 }), "invalid-argument");
     globalThis.fetch = async () => { throw new Error("down"); };
     await fails(call("getNearbyStores", "ana", A, { ...q, postalCode: "10001" }), "unavailable");
@@ -260,6 +261,19 @@ test("stores follow the home to a new address and back", async () => {
     assert.deepEqual((await move("US", "78642")).slice(1), [false, false, undefined]);
     assert.equal((await stores.doc("kirana").get()).get("away"), true);
     assert.ok((await stores.doc("heb").get()).get("distanceMeters") < 5000);
+    globalThis.fetch = async () => { throw new TypeError("fetch failed"); };
+    await fails(move("IN", "400050"), "unavailable");
+    assert.deepEqual([(await stores.doc("heb").get()).get("away"), (await stores.doc("typed").get()).get("away"), (await stores.doc("kirana").get()).get("away"), (await home.get()).get("area")], [true, true, false, "US_78642"]);
+    // Google answers while OpenStreetMap is down.
+    globalThis.fetch = async (url, init) => {
+      if (!String(url).startsWith("https://places.googleapis.com/")) throw new TypeError("fetch failed");
+      assert.equal(init.headers.Authorization, "Bearer test");
+      const b = JSON.parse(init.body);
+      if (b.textQuery) { assert.equal(b.textQuery, "400050, India"); return Response.json({ places: [{ location: { latitude: 19.06, longitude: 72.83 } }] }); }
+      return Response.json(b.includedTypes.includes("pharmacy") ? { places: [{ id: "p1", displayName: { text: "Noble Chemists" }, primaryType: "pharmacy", location: { latitude: 19.061, longitude: 72.831 } }] } : {});
+    };
+    const r = await call("getNearbyStores", "mover", A, { country: "IN", postalCode: "400050", radiusMeters: 12000 });
+    assert.deepEqual([r.stores.map((s) => s.name), (await home.get()).get("area")], [["Noble Chemists"], "IN_400050"]);
   } finally { globalThis.fetch = real; }
 });
 

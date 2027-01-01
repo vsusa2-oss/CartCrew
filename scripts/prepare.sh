@@ -14,8 +14,8 @@ gcloud firestore databases update --database '(default)' --project "$P" --delete
 api GET "https://firebasestorage.googleapis.com/v1alpha/projects/$P/defaultBucket" '' 404 | grep -q '"bucket"' \
   || api POST "https://firebasestorage.googleapis.com/v1alpha/projects/$P/defaultBucket" '{"location":"US-CENTRAL1"}' 409 >/dev/null
 
-# Gemini, which turns a dish into ingredients.
-gcloud services enable aiplatform.googleapis.com --project "$P" --quiet
+# Gemini, which turns a dish into ingredients, and Google Maps, which knows the shops near a home.
+gcloud services enable aiplatform.googleapis.com places.googleapis.com --project "$P" --quiet
 
 # Sign-in by phone and email link. Google needs one tap in the console, because Google creates its own credentials there.
 api POST "https://identitytoolkit.googleapis.com/v2/projects/$P/identityPlatform:initializeAuth" '{}' '400 409' >/dev/null
