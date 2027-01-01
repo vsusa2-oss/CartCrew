@@ -4,7 +4,7 @@
 
 Everyone in the home sees the same list, live. Say "butter chicken" and CartCrew suggests the ingredients and which store to try. When someone buys the milk, everyone knows, so nobody buys it twice.
 
-[Install](#install) · [Your information](#your-information-read-this-before-you-install) · [How it works](#how-it-works) · [Security](#security) · [Run your own copy](#run-your-own-copy)
+[Install](#install) · [Your information](#your-information-read-this-before-you-install) · [Architecture](#architecture) · [Security](#security) · [Run your own copy](#run-your-own-copy)
 
 ## What it does
 
@@ -48,61 +48,9 @@ CartCrew is a test version for now. Please read [Your information](#your-informa
 
 There is no formal privacy policy yet, and no outside company has tested the security. Both are needed before a public launch. **[Full security and privacy page](docs/SECURITY.md)**
 
-## How it works
+## Architecture
 
-```mermaid
-flowchart TB
-  subgraph people["People and their devices"]
-    android["Android app<br/>Flutter, signed APK"]
-    web["Web app<br/>iPhone and any browser"]
-    bots["Gemini, Claude, ChatGPT<br/>each person connects their own"]
-  end
-
-  subgraph firebase["CartCrew project on Google Cloud"]
-    hosting["Firebase Hosting<br/>web app, approval page, HTTPS"]
-    auth["Firebase Authentication<br/>phone code, Google, email link"]
-    rules{{"Security rules<br/>checked on every read and write"}}
-    db[("Cloud Firestore<br/>homes, lists, stock, activity")]
-    files[("Cloud Storage<br/>photos")]
-    calls["Callable functions<br/>homes, invites, stores, planItems"]
-    gateway["Assistant gateway<br/>sign-in, MCP and REST"]
-    triggers["Background functions<br/>activity, counts, notifications, clean-up"]
-    secrets["Secret Manager<br/>phone salt, signing key, optional keys"]
-    ai["Gemini on Google Cloud<br/>dish to ingredients"]
-    push["Cloud Messaging"]
-  end
-
-  subgraph outside["Outside services"]
-    osm["OpenStreetMap<br/>stores near a postal code"]
-    twilio["Twilio<br/>invite texts, off until set up"]
-    places["Google Places<br/>off until set up"]
-  end
-
-  android --> auth
-  web --> auth
-  web --> hosting
-  android --> rules
-  web --> rules
-  rules --> db
-  android --> files
-  web --> files
-  android --> calls
-  web --> calls
-  bots --> hosting
-  hosting --> gateway
-  gateway --> db
-  calls --> db
-  db --> triggers
-  triggers --> db
-  triggers --> push
-  push --> android
-  calls --> ai
-  calls --> osm
-  gateway --> osm
-  calls -.-> twilio
-  calls -.-> places
-  secrets --> calls
-```
+[![CartCrew architecture: the family uses the Android app, the web app or an assistant. Every request passes sign-in, security rules, server functions or the assistant gateway before it reaches the encrypted stored data. Background functions then notify the family.](docs/architecture.png)](docs/architecture.png)
 
 | Part | What it does |
 |---|---|

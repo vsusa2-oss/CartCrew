@@ -6,6 +6,10 @@ GitHub draws the diagrams on this page by itself. On a phone, tap a diagram's ex
 
 ## 1. The whole system
 
+[![CartCrew architecture: the family uses the Android app, the web app or an assistant. Every request passes sign-in, security rules, server functions or the assistant gateway before it reaches the encrypted stored data. Background functions then notify the family.](architecture.png)](architecture.png)
+
+The same system with every single connection:
+
 ```mermaid
 flowchart TB
   subgraph people["People and their devices"]
