@@ -25,7 +25,7 @@ N=(Rice Biryani Shoes 'Denim jacket' Clothes Paneer 'Garam masala' Milk 'Toilet 
 curl -sS -m 130 "https://us-central1-$P.cloudfunctions.net/findPictures" -H "Authorization: Bearer $S" -H 'Content-Type: application/json' \
   -d "$(jq -cn '{data:{names:$ARGS.positional}}' --args "${N[@]}")" | jq -c '.result // .'
 echo 'Recent picture lookups, without what was asked:'
-gcloud logging read 'resource.labels.service_name="findpictures" (severity>=WARNING OR httpRequest.requestMethod="POST")' --project "$P" --limit 60 --freshness 6h \
+gcloud logging read 'resource.labels.service_name=("findpictures" OR "drawwaiting") (severity>=WARNING OR httpRequest.requestMethod="POST")' --project "$P" --limit 60 --freshness 6h \
   --format 'csv[no-heading](timestamp.date("%H:%M:%S"),severity,httpRequest.status,httpRequest.latency,jsonPayload.error,textPayload)' | cut -c1-300 || true
 echo '::group::Pictures'
 for n in "${N[@]}"; do

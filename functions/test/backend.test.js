@@ -330,7 +330,16 @@ test("a picture is made once for each thing, and misses are remembered for a wee
   try {
     assert.deepEqual(await find(["Denim Jacket"]), { found: 0 });
     assert.equal((await at("denim jacket").get()).exists, false); // so that it is tried again
+    await fns.drawWaiting.run({}); // still broken, so it waits for the next time
+    const waiting = await db.collection("pictureQueue").get();
+    assert.deepEqual(waiting.docs.map((d) => [d.get("draw"), d.get("tries")]), [["a denim jacket.", 1]]);
     down = false;
+    await waiting.docs[0].ref.update({ next: Timestamp.now() });
+    await fns.drawWaiting.run({});
+    assert.equal((await db.collection("pictureQueue").get()).size, 0);
+    assert.ok((await at("denim jacket").get()).get("bytes"));
+    assert.equal(drawn.length, 1);
+    drawn = [];
     await at("denim jacket").set({ credit: null, bytes: null }); // from an older version
     assert.deepEqual(await find(["Denim Jacket", "asdf gh", "denim  jacket"]), { found: 1 });
     assert.deepEqual(await find(["Jean jacket"]), { found: 1 });

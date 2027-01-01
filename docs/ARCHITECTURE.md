@@ -82,7 +82,7 @@ Boxes marked "off until set up" are built but not in use.
 | Cloud Storage | Item, home and profile photos | `storage.rules` | For photos |
 | Callable functions | Anything a phone must not do alone: create homes, invite, join, change roles, delete accounts | `functions/src/households.ts` | Yes |
 | `planItems` | Turns a dish or spoken sentence into items, likely stores and a question when unclear | `functions/src/plan.ts` | For dishes and checks |
-| `findPictures` | Makes a generic picture of each product with Gemini, such as a bowl of rice, and keeps it for everyone. At most 100 new ones a day | `functions/src/pictures.ts` | For pictures |
+| `findPictures` | Makes a generic picture of each product with Gemini, such as a bowl of rice, and keeps it for everyone. At most 100 new ones a day. When the image model is too busy, `drawWaiting` finishes the rest every five minutes | `functions/src/pictures.ts` | For pictures |
 | `getNearbyStores` | Finds stores near a postal code or a rounded location. After a home changes its address, it measures the home's stores again and marks those left behind, over 50 km away or in another country, so nothing offers them | `functions/src/stores.ts` | For store search |
 | Assistant gateway | Lets Gemini, Claude and ChatGPT use the list after someone approves them | `functions/src/assistant/` | For assistants |
 | Background functions | Activity feed, item counts, batched notifications, expired invites | `functions/src/activity.ts`, `households.ts` | Yes |
