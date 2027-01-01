@@ -23,13 +23,15 @@ class OAuthError extends Error {
   constructor(readonly code: string, message: string, readonly status = 400) { super(message); }
 }
 
+/** ChatGPT keeps its access only where this is offered. Every connection gets a refresh token here, asked for or not. */
+const OFFERED = [...Object.keys(SCOPES), "offline_access"];
 const resource = () => `${baseUrl()}/mcp`;
 export const protectedResource = () => ({
-  resource: resource(), authorization_servers: [baseUrl()], scopes_supported: Object.keys(SCOPES), bearer_methods_supported: ["header"], resource_name: "CartCrew",
+  resource: resource(), authorization_servers: [baseUrl()], scopes_supported: OFFERED, bearer_methods_supported: ["header"], resource_name: "CartCrew",
 });
 export const serverMetadata = () => ({
   issuer: baseUrl(), authorization_endpoint: `${baseUrl()}/oauth/authorize`, token_endpoint: `${baseUrl()}/oauth/token`,
-  revocation_endpoint: `${baseUrl()}/oauth/revoke`, registration_endpoint: `${baseUrl()}/oauth/register`, scopes_supported: Object.keys(SCOPES),
+  revocation_endpoint: `${baseUrl()}/oauth/revoke`, registration_endpoint: `${baseUrl()}/oauth/register`, scopes_supported: OFFERED,
   response_types_supported: ["code"], grant_types_supported: ["authorization_code", "refresh_token"], code_challenge_methods_supported: ["S256"],
   token_endpoint_auth_methods_supported: ["none"], revocation_endpoint_auth_methods_supported: ["none"], authorization_response_iss_parameter_supported: true,
 });
@@ -55,7 +57,7 @@ function identify(host: string, claimed: string): { source: Source; name: string
   const under = (d: string) => host === d || host.endsWith(`.${d}`);
   if (under("chatgpt.com") || under("openai.com")) return { source: "chatgpt", name: "ChatGPT" };
   if (under("claude.ai") || under("claude.com")) return { source: "claude", name: "Claude" };
-  if (host === "gemini.google.com") return { source: "gemini", name: "Gemini" };
+  if (/^oauth-redirect(-sandbox|-test)?\.googleusercontent\.com$/.test(host)) return { source: "gemini", name: "Gemini" };
   return { source: "assistant", name: claimed };
 }
 
@@ -90,7 +92,7 @@ async function readRequest(p: Record<string, unknown>) {
     for (const [k, v] of Object.entries({ ...params, iss: baseUrl(), ...(one(p.state) ? { state: p.state as string } : {}) })) u.searchParams.set(k, v);
     return u.href;
   };
-  const asked = (one(p.scope) ?? "").split(" ").filter(Boolean);
+  const asked = (one(p.scope) ?? "").split(" ").filter((s) => s && s !== "offline_access");
   const scopes = (Object.keys(SCOPES) as Scope[]).filter((s) => !asked.length || asked.includes(s));
   const problem =
     p.response_type !== "code" ? "unsupported_response_type"
@@ -127,7 +129,7 @@ export async function authorizePage(req: Request, res: Response) {
   const sdk = "/__/firebase/12.19.0";
   page(res, 200, `
     <h1>Connect ${esc(r.name)} to CartCrew?</h1>
-    <p>${r.source === "assistant" ? `This app calls itself ${esc(r.name)}. We can't confirm that. ` : ""}Your answer goes to <strong>${esc(r.redirect.host)}</strong>.</p>
+    <p>${r.source === "assistant" ? `This app calls itself ${esc(r.name)}. We can't confirm that. ` : r.source === "gemini" ? "Other apps can use this Google address too, so only allow it if you started this in Gemini yourself. " : ""}Your answer goes to <strong>${esc(r.redirect.host)}</strong>.</p>
     <p>It will be able to do this in your home:</p>
     <ul>${r.scopes.map((s) => `<li>${esc(SCOPES[s])}</li>`).join("")}</ul>
     <section id="signed-out" hidden>
@@ -176,10 +178,11 @@ export async function token(req: Request, res: Response) {
   if (grantType !== "authorization_code" && grantType !== "refresh_token") throw new OAuthError("unsupported_grant_type", "Use authorization_code or refresh_token.");
   if (!rightResource(b.resource)) throw new OAuthError("invalid_target", "Unknown resource.");
   const raw = one(grantType === "refresh_token" ? b.refresh_token : b.code) ?? "";
-  const access = random(), refresh = random();
+  const clientId = one(b.client_id) ?? Buffer.from(/^Basic (.+)$/i.exec(req.get("authorization") ?? "")?.[1] ?? "", "base64").toString().split(":")[0];
+  const access = random(); let refresh = random();
   const granted = await db.runTransaction(async (tx) => {
     const ref = tokenRef(raw), t = (await tx.get(ref)).data() as Token | undefined;
-    if (!t || t.type !== (grantType === "refresh_token" ? "refresh" : "code") || t.clientId !== b.client_id) return null;
+    if (!t || t.type !== (grantType === "refresh_token" ? "refresh" : "code") || t.clientId !== clientId) return null;
     const app = await tx.get(appRef(t));
     if (!active(app, t)) return null;
     if (t.usedAt && (t.type === "code" || Date.now() - t.usedAt.toMillis() > REFRESH_LEEWAY)) {
@@ -189,6 +192,14 @@ export async function token(req: Request, res: Response) {
     }
     if (t.purgeAt.toMillis() <= Date.now()) return null;
     if (t.type === "code" && (t.redirectUri !== b.redirect_uri || sha256url(one(b.code_verifier) ?? "") !== t.challenge)) return null;
+    if (t.type === "refresh" && t.source === "gemini") {
+      // Google keeps one refresh token per connection and asks servers to extend it in place of replacing it.
+      const { usedAt: _, ...same } = t;
+      tx.update(ref, { purgeAt: at(REFRESH_TTL) });
+      tx.create(tokenRef(access), { ...same, type: "access", purgeAt: at(ACCESS_TTL) });
+      refresh = raw;
+      return t.scopes;
+    }
     const { redirectUri: _r, challenge: _c, usedAt: _u, ...base } = t;
     // A used code must be remembered for as long as its tokens could live, or its reuse would go unnoticed.
     tx.update(ref, { usedAt: t.usedAt ?? Timestamp.now(), ...(t.type === "code" ? { purgeAt: at(REFRESH_TTL) } : {}) });

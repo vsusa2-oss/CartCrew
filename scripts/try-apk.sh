@@ -4,7 +4,7 @@ set -euo pipefail
 echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules >/dev/null
 sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm
 S=$ANDROID_HOME I='system-images;android-35;google_apis;x86_64'
-yes | "$S/cmdline-tools/latest/bin/sdkmanager" --install "$I" emulator platform-tools >/dev/null
+{ yes || true; } 2>/dev/null | "$S/cmdline-tools/latest/bin/sdkmanager" --install "$I" emulator platform-tools >/dev/null
 echo no | "$S/cmdline-tools/latest/bin/avdmanager" create avd -n phone -k "$I" -d pixel_6 >/dev/null
 "$S/emulator/emulator" -avd phone -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect >/dev/null 2>&1 &
 adb() { "$S/platform-tools/adb" "$@"; }

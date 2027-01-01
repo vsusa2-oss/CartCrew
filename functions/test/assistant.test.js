@@ -226,6 +226,20 @@ test("codes work once, with the right verifier; reuse cuts the connection", asyn
   assert.equal((await api(t.access_token, "GET", "/stores/lists")).status, 401);
 });
 
+test("Gemini is recognised by Google's address and keeps its refresh token", async () => {
+  const { t, refresh } = await connect({ redirect_uri: "https://oauth-redirect.googleusercontent.com/r/cartcrew", scope: "items:write offline_access" });
+  assert.equal(t.scope, "items:write");
+  const app = (await db.collection("users/ana/connectedApps").where("source", "==", "gemini").get()).docs[0];
+  assert.equal(app?.get("clientName"), "Gemini");
+  for (let n = 0; n < 2; n++) {
+    const again = await (await refresh()).json();
+    assert.equal(again.refresh_token, t.refresh_token);
+    assert.notEqual(again.access_token, t.access_token);
+  }
+  const meta = await (await fetch(`${URL_}/.well-known/oauth-authorization-server`)).json();
+  assert.ok(meta.scopes_supported.includes("offline_access"));
+});
+
 test("refresh tokens rotate, tolerate a lost reply, and a stolen one cuts the connection", async () => {
   const { t, refresh } = await connect();
   const second = await (await refresh()).json();
