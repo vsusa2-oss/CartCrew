@@ -93,10 +93,13 @@ void main() {
 
   testWidgets('voice text becomes items', (t) async {
     await open(t);
-    List<String> parse(String s) => [for (final i in parseItems(s, app.stores)) [i.name, i.qty, i.notes, if (i.storeId != null) app.storeName(i.storeId!)].nonNulls.join('|')];
+    List<String> parse(String s) => [for (final i in parseItems(s, app.stores)) [i.name, i.qty, i.notes, if (i.storeId != null) app.storeName(i.storeId!), if (i.newStore != null) 'new ${i.newStore}'].nonNulls.join('|')];
     expect(parse('Add paneer at Desi Bazaar and eggs at HEB'), ['Paneer|Desi Bazaar', 'Eggs|H-E-B']);
     expect(parse('Add blue tie size M for Target'), ['Blue tie|size M|Target']);
     expect(parse('- 2 gallons of milk\n* **Bread**\n3. paracetamol for cvs'), ['Milk|2 gallons', 'Bread', 'Paracetamol|CVS Pharmacy']);
+    expect(parse('Buy paneer at Costco'), ['Paneer|Costco']);
+    expect(parse('buy paneer at trader joe\'s'), ['Paneer|new Trader joe\'s']);
+    expect(parse('milk at home'), ['Milk|at home']);
     expect(parse('candles for the party'), ['Candles|for the party']);
     expect(parse('add milk to cartcrew.'), ['Milk']);
     await tap(t, find.byTooltip('Add by voice'));
@@ -214,6 +217,21 @@ void main() {
     expect(find.text('Added eggs to Costco'), findsOneWidget);
     await tap(t, find.text('Undo'));
     expect(app.withStatus(ItemStatus.toBuy).where((i) => i.nameLower == 'eggs'), isEmpty);
+  });
+
+  testWidgets('a store named in the item is understood', (t) async {
+    await open(t);
+    await tap(t, find.text('Add item'));
+    await t.enterText(find.byType(TextField).first, 'Buy ghee at Costco');
+    await t.pumpAndSettle();
+    await tap(t, find.text('Add to list'));
+    expect([named('Ghee').storeId, find.text('Added Ghee to Costco').evaluate().length], ['costco', 1]);
+    await tap(t, find.text('Add item'));
+    await t.enterText(find.byType(TextField).first, '2 kg atta at Sri Kirana');
+    await t.pumpAndSettle();
+    expect(find.text('Sri Kirana (new)'), findsOneWidget);
+    await tap(t, find.text('Add to list'));
+    expect([app.storeName(named('Atta').storeId), named('Atta').qty], ['Sri Kirana', '2 kg']);
   });
 
   testWidgets('a custom store can be added while adding an item', (t) async {

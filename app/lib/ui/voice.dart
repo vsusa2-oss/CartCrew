@@ -15,7 +15,7 @@ Future<void> openVoiceSheet(BuildContext context, {String? text}) => showModalBo
   context: context, isScrollControlled: true, useSafeArea: true, builder: (_) => _VoiceSheet(text: text),
 );
 
-typedef _Row = ({String name, String? qty, String? notes, String? dish, Category category, String? storeId, List<LikelyStore> likely});
+typedef _Row = ({String name, String? qty, String? notes, String? dish, Category category, String? storeId, String? newStore, List<LikelyStore> likely});
 
 class _VoiceSheet extends StatefulWidget {
   const _VoiceSheet({this.text});
@@ -114,16 +114,17 @@ class _VoiceSheetState extends State<_VoiceSheet> {
     final theme = Theme.of(context);
     final planned = _plan?.text == _text.text;
     final List<_Row> found = planned
-        ? [for (final i in _plan!.items) (name: i.name, qty: i.qty, notes: i.notes, dish: i.dish, category: i.category, storeId: null, likely: i.stores)]
-        : [for (final i in parseItems(_text.text, app.stores)) (name: i.name, qty: i.qty, notes: i.notes, dish: null, category: guessCategory(i.name), storeId: i.storeId, likely: const <LikelyStore>[])];
+        ? [for (final i in _plan!.items) (name: i.name, qty: i.qty, notes: i.notes, dish: i.dish, category: i.category, storeId: null, newStore: i.newStore, likely: i.stores)]
+        : [for (final i in parseItems(_text.text, app.stores)) (name: i.name, qty: i.qty, notes: i.notes, dish: null, category: guessCategory(i.name), storeId: i.storeId, newStore: i.newStore, likely: const <LikelyStore>[])];
     final chosen = found.where((i) => !_left.contains(i.name)).toList();
     final dishes = found.map((i) => i.dish).nonNulls.toSet();
-    String storeName(_Row i) => _stores[i.name] != null ? app.storeName(_stores[i.name]!) : i.likely.firstOrNull?.name ?? app.storeName(i.storeId ?? anyStoreId);
+    String storeName(_Row i) => _stores[i.name] != null ? app.storeName(_stores[i.name]!) : i.newStore ?? i.likely.firstOrNull?.name ?? app.storeName(i.storeId ?? anyStoreId);
 
     void add() {
       final made = <String, String>{}; // Several items can go to one store that is new to the home.
       String storeOf(_Row i) {
         if (_stores[i.name] case final id?) return id;
+        if (i.newStore case final name?) return made.putIfAbsent(name.toLowerCase(), () => app.lists!.addCustomStore(name));
         final s = i.likely.firstOrNull;
         if (s == null) return i.storeId ?? anyStoreId;
         return s.id ?? made.putIfAbsent(s.nearby!.placeId, () => app.lists!.addNearbyStore(s.nearby!, app.stores));

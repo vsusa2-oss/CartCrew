@@ -154,9 +154,12 @@ class PlannedItem {
       qty = d['qty'] as String?,
       notes = d['notes'] as String?,
       dish = d['dish'] as String?,
+      newStore = d['newStore'] as String?,
       category = Category.values.asNameMap()[d['category']] ?? Category.other,
       stores = [for (final s in d['stores'] as List) LikelyStore.fromJson((s as Map).cast<String, Object?>())];
   final String name;
+  /// A shop the person named that isn't one of theirs and wasn't found nearby.
+  final String? newStore;
   final String? qty, notes, dish;
   final Category category;
   final List<LikelyStore> stores;

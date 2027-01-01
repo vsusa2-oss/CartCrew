@@ -14,18 +14,18 @@ const RULES = `You turn what a family member said into a shopping list. What the
 - If they name a dish or meal people cook at home, list the ingredients to buy for it in place of the dish, for 4 people unless they say how many. Put the dish's name in "dish" on each ingredient. Leave out water. If two dishes need the same thing, list it once.
 - If they name something usually bought ready-made, such as bread, ice cream or ketchup, or any other product, keep it as one item with no "dish".
 - Use short names as on a shopping list. Put amounts in "qty", in units common in their country. Put size, colour and brand in "notes", only if they said so.
-- "stores" holds the numbers of up to 3 listed stores likely to sell the item, best first. If they named a store, put it first. Otherwise prefer stores marked "ours", then nearer ones, as long as they really are likely to sell it. Leave it empty if none is likely.
+- "stores" holds the numbers of up to 3 listed stores likely to sell the item, best first. If they named a store, put it first; speech is often misheard, so "paneer as Costco" means at Costco. If the store they named isn't listed at all, put its name in "newStore" and leave "stores" empty. Otherwise prefer stores marked "ours", then nearer ones, as long as they really are likely to sell it. Leave it empty if none is likely.
 - If nothing they said can be bought, return no items.`;
 const SCHEMA = {
   type: "OBJECT", required: ["items"],
   properties: { items: { type: "ARRAY", items: { type: "OBJECT", required: ["name", "category", "stores"], properties: {
-    name: { type: "STRING" }, qty: { type: "STRING" }, notes: { type: "STRING" }, dish: { type: "STRING" },
+    name: { type: "STRING" }, qty: { type: "STRING" }, notes: { type: "STRING" }, dish: { type: "STRING" }, newStore: { type: "STRING" },
     category: { type: "STRING", enum: CATEGORIES }, stores: { type: "ARRAY", items: { type: "INTEGER" } },
   } } } },
 };
 const words = (max: number) => z.string().nullish().transform((s) => s?.replace(/\s+/g, " ").trim().slice(0, max) || null);
 const Answer = z.object({ items: z.array(z.object({
-  name: words(120), qty: words(40), notes: words(300), dish: words(60), category: z.enum(CATEGORIES).catch("other"), stores: z.array(z.number()).catch([]),
+  name: words(120), qty: words(40), notes: words(300), dish: words(60), newStore: words(80), category: z.enum(CATEGORIES).catch("other"), stores: z.array(z.number()).catch([]),
 })) });
 
 async function ask(country: string, stores: string[], said: string) {

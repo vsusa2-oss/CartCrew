@@ -19,6 +19,20 @@ class StoresTab extends StatelessWidget {
     void show(String title, Iterable<Item> Function(AppState) pick, String empty) =>
         Navigator.push(context, MaterialPageRoute<void>(builder: (_) => StatusListScreen(title: title, pick: pick, empty: empty)));
     final stores = app.activeStores;
+    final linked = app.connectedApps.map((c) => c.name).toSet();
+    // First in line until something is connected, then out of the way but still there to change.
+    final assistants = Padding(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+      child: Card(
+        clipBehavior: Clip.antiAlias,
+        child: ListTile(
+          leading: const Icon(Icons.auto_awesome_outlined), trailing: const Icon(Icons.chevron_right),
+          title: Text(linked.isEmpty ? 'Connect Gemini, Claude or ChatGPT' : '${linked.join(', ')} connected'),
+          subtitle: Text(linked.isEmpty ? 'Then ask it to add things to your list' : 'Change it or add another'),
+          onTap: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => const AssistantsScreen())),
+        ),
+      ),
+    );
     return ListView(padding: const EdgeInsets.only(bottom: 96), children: [
       const ConnectionNotice(),
       if (app.loading) const Skeleton(tiles: true) else ...[
@@ -33,21 +47,12 @@ class StoresTab extends StatelessWidget {
             ]),
           ),
         ),
+        if (linked.isEmpty) assistants,
         if (stores.isEmpty)
           EmptyState(icon: Icons.shopping_basket_outlined, title: 'All stocked up — tap + to add an item', action: app.stores.length < 2 ? 'Find stores near you' : null, onAction: () => pickStore(context))
         else
           for (final s in stores) Padding(padding: const EdgeInsets.fromLTRB(16, 0, 16, 12), child: _StoreCard(s)),
-        if (app.connectedApps.isEmpty)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
-            child: Card(
-              clipBehavior: Clip.antiAlias,
-              child: ListTile(
-                leading: const Icon(Icons.auto_awesome_outlined), title: const Text('Connect Gemini, ChatGPT or Claude'), subtitle: const Text('Then ask it to add things to your list'),
-                trailing: const Icon(Icons.chevron_right), onTap: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => const AssistantsScreen())),
-              ),
-            ),
-          ),
+        if (linked.isNotEmpty) assistants,
       ],
     ]);
   }

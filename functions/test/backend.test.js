@@ -222,7 +222,7 @@ test("a dish becomes ingredients with likely stores, and bad answers are dropped
     answer = reply([
       { name: "Chicken  thighs", qty: "1.5 lb", dish: "Butter chicken", category: "groceries", stores: [0, 0, 99] },
       { name: "chicken thighs", category: "groceries", stores: [] }, { name: "", category: "groceries", stores: [] },
-      { name: "Denim jacket", category: "denim", stores: [7] },
+      { name: "Denim jacket", category: "denim", stores: [7] }, { name: "Paneer", category: "groceries", stores: [], newStore: "Costco" },
     ]);
     const { items } = await call("planItems", "ana", A, { text: "butter chicken and a denim jacket" });
     assert.match(asked.stores[0], /^0: Desi Bazaar .*ours/);
@@ -230,7 +230,8 @@ test("a dish becomes ingredients with likely stores, and bad answers are dropped
     assert.match(asked.stores[7], /Ross \(clothes/);
     assert.ok(!JSON.stringify(asked).includes("78641"));
     assert.deepEqual(items.map((i) => [i.name, i.qty, i.dish, i.category, i.stores.map((x) => x.id ?? x.placeId)]), [
-      ["Chicken thighs", "1.5 lb", "Butter chicken", "groceries", ["desi"]], ["Denim jacket", null, null, "other", ["osm_node_50"]]]);
+      ["Chicken thighs", "1.5 lb", "Butter chicken", "groceries", ["desi"]], ["Denim jacket", null, null, "other", ["osm_node_50"]], ["Paneer", null, null, "groceries", []]]);
+    assert.equal(items[2].newStore, "Costco");
     answer = null;
     await fails(call("planItems", "ana", A, { text: "butter chicken" }), "unavailable");
     await fails(call("planItems", "ana", A, { text: "" }), "invalid-argument");

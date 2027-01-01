@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../data/app_state.dart';
 import '../data/models.dart';
+import '../data/parse_items.dart';
 import '../data/services.dart';
 import 'onboarding.dart' show currentPosition;
 import 'theme.dart';
@@ -30,7 +31,17 @@ class _ItemSheetState extends State<_ItemSheet> {
   late final _notes = TextEditingController(text: _item?.notes);
   late final _link = TextEditingController(text: _item?.linkUrl);
   // A home without stores has only one choice, so it's already made.
-  late String? _storeId = _item?.storeId ?? widget.storeId ?? (AppState.read(context).stores.every((s) => s.id == anyStoreId) ? anyStoreId : null);
+  late final _onlyAny = AppState.read(context).stores.every((s) => s.id == anyStoreId);
+  late String? _storeId = _item?.storeId ?? widget.storeId;
+
+  /// "Buy paneer at Costco" typed as one line: the item, the amount and the shop, when it is one clear item.
+  ParsedItem? get _said {
+    if (_item != null) return null;
+    final all = parseItems(_name.text, AppState.read(context).stores);
+    return all.length == 1 && (all.single.storeId != null || all.single.newStore != null) ? all.single : null;
+  }
+
+  String? get _chosen => _storeId ?? _said?.storeId ?? (_onlyAny && _said?.newStore == null ? anyStoreId : null);
   late Category? _category = _item?.category;
   late String? _photoUrl = _item?.photoUrl;
   String? _dismissedWarning;
@@ -50,17 +61,19 @@ class _ItemSheetState extends State<_ItemSheet> {
   }
 
   bool get _linkOk => _url == null || RegExp(r'^https?://\S+\.\S+$').hasMatch(_url!);
-  bool get _ready => tidy(_name.text).length >= 2 && _storeId != null && _linkOk;
+  bool get _ready => tidy(_name.text).length >= 2 && (_chosen != null || _said?.newStore != null) && _linkOk;
 
   void _save() {
     final app = AppState.read(context), lists = app.lists!, item = _item;
-    final name = tidy(_name.text);
+    final said = _said, name = said?.name ?? tidy(_name.text);
     if (item == null) {
+      final storeId = _chosen ?? lists.addCustomStore(said!.newStore!);
+      final storeName = _chosen == null ? said!.newStore! : app.storeName(storeId);
       final undo = lists.add(
-        name: name, storeId: _storeId!, category: _category ?? guessCategory(name),
-        qty: _clean(_qty), notes: _clean(_notes), photoUrl: _photoUrl, linkUrl: _url,
+        name: name, storeId: storeId, category: _category ?? guessCategory(name),
+        qty: _clean(_qty) ?? said?.qty, notes: _clean(_notes) ?? said?.notes, photoUrl: _photoUrl, linkUrl: _url,
       );
-      showUndo(context, 'Added $name to ${app.storeName(_storeId!)}', undo);
+      showUndo(context, 'Added $name to $storeName', undo);
       Navigator.pop(context);
       return;
     }
@@ -93,7 +106,8 @@ class _ItemSheetState extends State<_ItemSheet> {
   Widget build(BuildContext context) {
     final app = AppState.of(context);
     final theme = Theme.of(context);
-    final key = normalize(_name.text);
+    final said = _said, chosen = _chosen;
+    final key = normalize(said?.name ?? _name.text);
     final stock = _item == null && key.length >= 2 ? app.stockFor(key) : null;
     final listed = _item == null ? app.withStatus(ItemStatus.toBuy).where((i) => i.nameLower == key).firstOrNull : null;
     final warning = key == _dismissedWarning ? null
@@ -102,7 +116,7 @@ class _ItemSheetState extends State<_ItemSheet> {
         : null;
     // The chosen store always shows, even when it isn't one of the nearest.
     final near = AppState.byDistance(app.stores.where((s) => s.id != anyStoreId));
-    final chips = [...near.take(3), ...near.skip(3).where((s) => s.id == _storeId)];
+    final chips = [...near.take(3), ...near.skip(3).where((s) => s.id == chosen)];
 
     return SingleChildScrollView(
       padding: EdgeInsets.fromLTRB(20, 0, 20, 20 + MediaQuery.viewInsetsOf(context).bottom),
@@ -143,8 +157,9 @@ class _ItemSheetState extends State<_ItemSheet> {
         SingleChildScrollView(
           scrollDirection: Axis.horizontal,
           child: Row(spacing: 8, children: [
-            for (final s in chips) ChoiceChip(label: Text(s.name), selected: _storeId == s.id, onSelected: (_) => setState(() => _storeId = s.id)),
-            ChoiceChip(label: const Text('Any store'), selected: _storeId == anyStoreId, onSelected: (_) => setState(() => _storeId = anyStoreId)),
+            if (chosen == null && said?.newStore != null) ChoiceChip(label: Text('${said!.newStore} (new)'), selected: true, onSelected: (_) {}),
+            for (final s in chips) ChoiceChip(label: Text(s.name), selected: chosen == s.id, onSelected: (_) => setState(() => _storeId = s.id)),
+            ChoiceChip(label: const Text('Any store'), selected: chosen == anyStoreId, onSelected: (_) => setState(() => _storeId = anyStoreId)),
             ActionChip(avatar: const Icon(Icons.add, size: 18), label: const Text('More stores'), onPressed: _more),
           ]),
         ),

@@ -7,6 +7,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../data/app_state.dart';
 import '../data/models.dart';
 import '../data/services.dart';
+import 'voice.dart';
 import 'widgets.dart';
 
 /// Pick the assistant to use, and connect as many as you like.
@@ -24,7 +25,15 @@ class AssistantsScreen extends StatelessWidget {
       body: RadioGroup<Assistant>(
         groupValue: chosen, onChanged: (a) => app.saveAssistant(a!),
         child: ListView(padding: const EdgeInsets.fromLTRB(16, 0, 16, 32), children: [
-          const Text('Connect an assistant, then just ask it: "add the ingredients for butter chicken to CartCrew". You can connect more than one.'),
+          Card(
+            child: ListTile(
+              leading: const Icon(Icons.mic), title: const Text('CartCrew mic'), subtitle: const Text('Ready for everyone. Nothing to connect: say a dish or "paneer at Costco".'),
+              trailing: Icon(Icons.check_circle, color: Theme.of(context).colorScheme.primary, semanticLabel: 'Ready'), onTap: () => openVoiceSheet(context),
+            ),
+          ),
+          const SizedBox(height: 16),
+          Text('Or use your own assistant', style: text.titleMedium),
+          const Text('Pick one. You can change it or connect more at any time. Each person at home connects their own.'),
           const SizedBox(height: 16),
           for (final a in Assistant.values) Padding(padding: const EdgeInsets.only(bottom: 10), child: _AssistantCard(a, chosen: a == chosen)),
           const SizedBox(height: 14),
@@ -53,43 +62,42 @@ class AssistantsScreen extends StatelessWidget {
   }
 }
 
-/// Where each assistant adds a connection, and the steps there. Checked against each company's help pages in January 2027.
+/// Where each assistant adds a connection, and what is left to tap there. Claude documents its prefilled link;
+/// Gemini's is not in Google's help, so the address is copied too. Checked in January 2027.
 ({Uri? page, List<String> steps, String? note}) _setup(Assistant a) => switch (a) {
   Assistant.gemini => (
-    page: Uri.https('gemini.google.com', '/app'),
+    page: Uri.https('gemini.google.com', '/customize/connectors', {'mcp_url': mcpServerUrl}),
     steps: const [
-      'Tap the button below. It copies the CartCrew address and opens Gemini in your browser.',
-      'In Gemini, open the menu, then Settings, then Connected Apps. On some accounts it is under Personal Intelligence.',
-      'Tap "Add a custom app", paste the address, and tap Next.',
+      'Tap Connect Gemini. Gemini opens with CartCrew filled in. If the box is empty, paste: we copied the address for you.',
+      'Tap Next, accept, and tap Connect.',
       'Sign in to CartCrew and tap Allow.',
       'In the Gemini app, type @, pick CartCrew, and say what you need.',
     ],
-    note: 'Set it up in the browser, not in the Gemini app. Google offers this to adults in the US, in English, with a personal account.',
+    note: 'For adults in the US, in English, with a personal Google account. If Gemini asks about every action, open CartCrew in its Connected Apps and choose Always allow.',
+  ),
+  Assistant.claude => (
+    page: Uri.https('claude.ai', '/customize/connectors', {'modal': 'add-custom-connector', 'connectorName': 'CartCrew', 'connectorUrl': mcpServerUrl}),
+    steps: const [
+      'Tap Connect Claude. Claude opens with CartCrew filled in.',
+      'Tap Continue, then Add, then Connect.',
+      'Sign in to CartCrew and tap Allow.',
+      'In any chat, say "add milk to CartCrew".',
+    ],
+    note: 'Works on every Claude plan. If Claude asks about every action, choose Always allow.',
   ),
   Assistant.chatgpt => (
     page: Uri.https('chatgpt.com', '/plugins'),
     steps: const [
-      'Tap the button below, best on a computer. It copies the CartCrew address and opens ChatGPT.',
-      'Tap the plus button, then "Add custom MCP server".',
-      'Name it CartCrew, paste the address, choose OAuth, and create it.',
+      'On a computer, tap Connect ChatGPT. We copy the address for you.',
+      'Tap the plus button, then "Add custom MCP server", and paste the address.',
       'Sign in to CartCrew and tap Allow.',
       'In a chat, type @ and pick CartCrew.',
     ],
     note: 'OpenAI lets ChatGPT change your list only on Business, Enterprise and Edu plans. On other plans, use Gemini or Claude.',
   ),
-  Assistant.claude => (
-    page: Uri.https('claude.ai', '/customize/connectors'),
-    steps: const [
-      'Tap the button below. It copies the CartCrew address and opens Claude in your browser.',
-      'Tap Add, then "Add custom connector", and paste the address.',
-      'Sign in to CartCrew and tap Allow.',
-      'In a chat, on your phone too, tap plus, then Connectors, and turn CartCrew on.',
-    ],
-    note: 'Works on every Claude plan. The free plan allows one custom connector.',
-  ),
   Assistant.other => (
     page: null,
-    steps: const ['Copy the CartCrew address.', 'In your assistant, find where it adds a custom connector or MCP server, and paste the address.', 'Sign in to CartCrew and tap Allow.'],
+    steps: const ['Copy the CartCrew address.', 'In your assistant, look for "add a connector" and paste the address.', 'Sign in to CartCrew and tap Allow.'],
     note: null,
   ),
   Assistant.siri => (page: null, steps: const [], note: "Siri can't connect to CartCrew yet. For now, use the mic button in CartCrew, or connect Gemini or Claude, which work on iPhone too."),
@@ -130,7 +138,7 @@ class _AssistantCard extends StatelessWidget {
                 Row(crossAxisAlignment: CrossAxisAlignment.start, spacing: 10, children: [Text('${n + 1}.', style: theme.textTheme.labelLarge), Expanded(child: Text(step))]),
               if (note != null) Text(note, style: theme.textTheme.bodySmall),
               if (steps.isNotEmpty) ...[
-                SelectableText(mcpServerUrl, style: theme.textTheme.labelLarge),
+                if (page == null) SelectableText(mcpServerUrl, style: theme.textTheme.labelLarge),
                 FilledButton.icon(
                   onPressed: () => _connect(context, page),
                   icon: Icon(page == null ? Icons.copy : Icons.open_in_new), label: Text(page == null ? 'Copy address' : connected ? 'Open ${a.label}' : 'Connect ${a.label}'),
