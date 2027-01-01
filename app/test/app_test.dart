@@ -1,0 +1,285 @@
+import 'package:cartcrew/app.dart';
+import 'package:cartcrew/data/app_state.dart';
+import 'package:cartcrew/data/demo.dart';
+import 'package:cartcrew/data/lists.dart';
+import 'package:cartcrew/data/models.dart';
+import 'package:cartcrew/data/parse_items.dart';
+import 'package:cartcrew/ui/phone_field.dart';
+import 'package:cartcrew/ui/sign_in.dart';
+import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+late FakeFirebaseFirestore db;
+late DemoAuth auth;
+late AppState app;
+
+Future<void> open(WidgetTester t, {bool sample = true, Size size = const Size(390, 844), double textScale = 1}) async {
+  t.view.physicalSize = size;
+  t.view.devicePixelRatio = 1;
+  t.platformDispatcher.textScaleFactorTestValue = textScale;
+  addTearDown(t.view.reset);
+  addTearDown(t.platformDispatcher.clearAllTestValues);
+  SharedPreferences.setMockInitialValues({});
+  db = FakeFirebaseFirestore();
+  auth = DemoAuth();
+  await seedSample(db);
+  app = AppState(auth: auth, api: DemoApi(db, auth), device: DemoDevice(), prefs: await SharedPreferences.getInstance(), firestore: () => db);
+  await t.pumpWidget(CartCrewApp(state: app));
+  if (sample) auth.become(sampleAccount);
+  await t.pumpAndSettle();
+}
+
+Future<void> tap(WidgetTester t, Finder f) async {
+  if (f.evaluate().isEmpty) await t.scrollUntilVisible(f, 150, scrollable: find.byType(Scrollable).first);
+  await t.ensureVisible(f.first);
+  await t.pumpAndSettle();
+  await t.tap(f.first);
+  await t.pumpAndSettle();
+}
+
+Item named(String n) => app.items.firstWhere((i) => i.name == n);
+
+void main() {
+  // Real fonts, so overflow checks measure what people see.
+  setUpAll(() async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    for (final (family, file) in [('Figtree', 'assets/fonts/Figtree.ttf'), ('Bricolage', 'assets/fonts/BricolageGrotesque.ttf')]) {
+      await (FontLoader(family)..addFont(rootBundle.load(file))).load();
+    }
+  });
+
+  test('categories, phone numbers, postal codes', () {
+    expect(guessCategory('toilet paper'), Category.home);
+    expect(guessCategory('blue tie size M'), Category.clothing);
+    expect(guessCategory('T-shirt'), Category.clothing);
+    expect(guessCategory('paracetamol'), Category.pharmacy);
+    expect(guessCategory('Basmati rice'), Category.groceries);
+    expect(guessCategory('gift'), Category.other);
+    expect(toE164(Country.us, '(512) 555-0123'), '+15125550123');
+    expect(toE164(Country.gb, '07400 123456'), '+447400123456');
+    expect(toE164(Country.india, '98765 43210'), '+919876543210');
+    expect(toE164(Country.us, '+91 98765 43210'), '+919876543210');
+    expect(toE164(Country.us, '123'), isNull);
+    expect(toE164(Country.us, 'abc'), isNull);
+    expect(Country.gb.validPostal('sw1a 1aa'), isTrue);
+    expect(Country.india.validPostal('060001'), isFalse);
+    // The same id as stockId("milk") in functions/src/common.ts.
+    expect(stockIdFor('  Milk '), stockIdFor('milk'));
+    expect(stockIdFor('milk'), '8825e76530f87ff5c737b325');
+  });
+
+  test('five wrong codes lock the number', () async {
+    SharedPreferences.setMockInitialValues({});
+    final lock = OtpLock(await SharedPreferences.getInstance(), '+15125550123');
+    expect([for (var i = 0; i < 5; i++) await lock.miss()], [4, 3, 2, 1, 0]);
+    expect(lock.remaining!.inMinutes, inInclusiveRange(14, 15));
+  });
+
+  testWidgets('voice text becomes items', (t) async {
+    await open(t);
+    List<String> parse(String s) => [for (final i in parseItems(s, app.stores)) [i.name, i.qty, i.notes, if (i.storeId != null) app.storeName(i.storeId!)].nonNulls.join('|')];
+    expect(parse('Add paneer at Desi Bazaar and eggs at HEB'), ['Paneer|Desi Bazaar', 'Eggs|H-E-B']);
+    expect(parse('Add blue tie size M for Target'), ['Blue tie|size M|Target']);
+    expect(parse('- 2 gallons of milk\n* **Bread**\n3. paracetamol for cvs'), ['Milk|2 gallons', 'Bread', 'Paracetamol|CVS Pharmacy']);
+    expect(parse('candles for the party'), ['Candles|for the party']);
+    expect(parse('add milk to cartcrew.'), ['Milk']);
+    await tap(t, find.byTooltip('Add by voice'));
+    await t.enterText(find.widgetWithText(TextField, 'Your list'), 'butter and jam at costco');
+    await t.pumpAndSettle();
+    await tap(t, find.text('Add 2 items'));
+    expect([named('Butter').storeId, named('Jam').storeId], ['any', 'costco']);
+  });
+
+  testWidgets('pick a different assistant and disconnect one', (t) async {
+    await open(t);
+    await tap(t, find.byTooltip('Account'));
+    await tap(t, find.text('AI assistants'));
+    expect(find.textContaining('Add milk to CartCrew'), findsOneWidget);
+    await tap(t, find.text('ChatGPT'));
+    expect(app.profile!.assistant, Assistant.chatgpt);
+    expect(find.text('Copy CartCrew address'), findsOneWidget);
+    await tap(t, find.text('Disconnect'));
+    await tap(t, find.text('Disconnect').last);
+    expect(app.connectedApps, isEmpty);
+  });
+
+  testWidgets('dashboard shows only stores with something to buy, nearest first', (t) async {
+    await open(t);
+    expect(app.activeStores.map((s) => s.name), ['H-E-B', 'Costco', 'Target', 'Desi Bazaar']);
+    expect(find.textContaining('H-E-B · 1.8 mi'), findsOneWidget);
+    expect(find.textContaining('CVS'), findsNothing);
+    expect(app.boughtToday.length, lessThanOrEqualTo(1));
+  });
+
+  testWidgets('bought updates home stock, and undo puts both back', (t) async {
+    await open(t);
+    await tap(t, find.textContaining('H-E-B ·'));
+    await tap(t, find.text('Bought'));
+    expect(named('Milk').status, ItemStatus.bought);
+    expect(named('Milk').alsoTappedBy, isEmpty);
+    expect(app.stockFor('milk')!.inStock, isTrue);
+    await tap(t, find.text('Undo'));
+    expect(named('Milk').status, ItemStatus.toBuy);
+    expect(named('Milk').boughtBy, isNull);
+    expect(app.stockFor('milk'), isNull);
+  });
+
+  testWidgets('the undo bar closes by itself', (t) async {
+    await open(t);
+    await tap(t, find.textContaining('H-E-B ·'));
+    await tap(t, find.text('Skip'));
+    expect(find.text('Undo'), findsOneWidget);
+    await t.pump(const Duration(seconds: 6));
+    await t.pumpAndSettle();
+    expect(find.text('Undo'), findsNothing);
+  });
+
+  testWidgets('not here, then move to another store', (t) async {
+    await open(t);
+    await tap(t, find.textContaining('H-E-B ·'));
+    await tap(t, find.text('Not here'));
+    await tap(t, find.textContaining('Unavailable'));
+    await tap(t, find.text('Move to another store'));
+    await tap(t, find.text('Target'));
+    expect(named('Milk').status, ItemStatus.toBuy);
+    expect(named('Milk').storeId, 'target');
+  });
+
+  testWidgets('quick add warns about stock, needs a store, and still adds', (t) async {
+    await open(t);
+    await tap(t, find.text('Add item'));
+    await t.enterText(find.byType(TextField).first, 'eggs');
+    await t.pumpAndSettle();
+    expect(find.textContaining('Already In Stock at Home — Bought by Priya'), findsOneWidget);
+    FilledButton button() => t.widget(find.widgetWithText(FilledButton, 'Add to list'));
+    expect(button().onPressed, isNull);
+    await tap(t, find.widgetWithText(ChoiceChip, 'Costco'));
+    expect(button().onPressed, isNotNull);
+    await tap(t, find.text('Add to list'));
+    expect(app.withStatus(ItemStatus.toBuy).where((i) => i.nameLower == 'eggs' && i.storeId == 'costco'), hasLength(1));
+    expect(find.text('Added eggs to Costco'), findsOneWidget);
+    await tap(t, find.text('Undo'));
+    expect(app.withStatus(ItemStatus.toBuy).where((i) => i.nameLower == 'eggs'), isEmpty);
+  });
+
+  testWidgets('a custom store can be added while adding an item', (t) async {
+    await open(t);
+    await tap(t, find.text('Add item'));
+    await t.enterText(find.byType(TextField).first, 'Jaggery');
+    await tap(t, find.text('More stores'));
+    await t.enterText(find.widgetWithText(TextField, 'Find a store or type a new name'), 'Sri Kirana');
+    await t.pumpAndSettle();
+    await tap(t, find.text('Add "Sri Kirana"'));
+    await tap(t, find.text('Add to list'));
+    expect(app.storeName(named('Jaggery').storeId), 'Sri Kirana');
+  });
+
+  testWidgets('running low moves stock back to the list', (t) async {
+    await open(t);
+    await tap(t, find.text('Home Stock'));
+    await tap(t, find.text('Running low'));
+    expect(app.stockFor('eggs')!.inStock, isFalse);
+    expect(app.withStatus(ItemStatus.toBuy).where((i) => i.nameLower == 'eggs'), hasLength(1));
+  });
+
+  testWidgets('search finds every kind of item and offers quick add', (t) async {
+    await open(t);
+    await tap(t, find.byTooltip('Search'));
+    Future<void> type(String q) async {
+      await t.enterText(find.byType(TextField), q);
+      await t.pump(const Duration(milliseconds: 250));
+      await t.pumpAndSettle();
+    }
+
+    await type('LADLE');
+    expect(find.text('Steel ladle'), findsOneWidget);
+    expect(find.text('Jump to store'), findsOneWidget);
+    await type('parac');
+    expect(find.text('Restock'), findsOneWidget);
+    await type('saffron');
+    expect(find.text("Quick-Add 'saffron'"), findsOneWidget);
+  });
+
+  testWidgets('edit sends only changed fields', (t) async {
+    await open(t);
+    final ref = db.doc('households/sample/items/${named('Milk').id}');
+    final lists = Lists(db, 'sample', 'rohan', (_) {}), stale = named('Milk');
+    await ref.update({'status': 'NOT_AVAILABLE'});
+    lists.edit(stale, {'notes': 'oat'});
+    final d = (await ref.get()).data()!;
+    expect([d['status'], d['notes'], d['qty']], ['NOT_AVAILABLE', 'oat', '2 gallons']);
+  });
+
+  testWidgets('a second shopper shows as "also tapped by"', (t) async {
+    await open(t);
+    await db.doc('households/sample/items/${named('Milk').id}').update({'status': 'BOUGHT', 'boughtBy': 'priya', 'alsoTappedBy': ['priya', 'dev']});
+    await t.pumpAndSettle();
+    await tap(t, find.textContaining('H-E-B ·'));
+    await tap(t, find.textContaining('All '));
+    expect(find.textContaining('Bought by Priya (also tapped by Dev)'), findsOneWidget);
+  });
+
+  testWidgets('sign in by phone, name, create a home', (t) async {
+    await open(t, sample: false);
+    await t.enterText(find.widgetWithText(TextField, 'Phone number'), '5125550177');
+    await t.pumpAndSettle();
+    await tap(t, find.text('Text me a code'));
+    final code = find.widgetWithText(TextField, '6-digit code');
+    await t.enterText(code, '000000');
+    await t.pump();
+    await t.pump();
+    expect(find.text("Code doesn't match — 4 attempts left"), findsOneWidget);
+    await t.enterText(code, '123456');
+    await t.pumpAndSettle();
+    await t.enterText(find.widgetWithText(TextField, 'Your name'), 'Asha');
+    await t.pumpAndSettle();
+    await tap(t, find.text('Continue'));
+    await tap(t, find.text('Create a new home'));
+    await t.enterText(find.widgetWithText(TextField, 'Home name'), 'Asha House');
+    await t.enterText(find.widgetWithText(TextField, 'ZIP code'), '1');
+    await t.pumpAndSettle();
+    await tap(t, find.text('Create home'));
+    expect(find.textContaining("doesn't look right"), findsOneWidget);
+    await t.enterText(find.widgetWithText(TextField, 'ZIP code'), '78641');
+    await tap(t, find.text('Create home'));
+    expect(find.text('All stocked up — tap + to add an item'), findsOneWidget);
+    expect(app.household!.name, 'Asha House');
+    await app.signOut();
+    await t.pumpAndSettle();
+    expect(find.byType(SignInScreen), findsOneWidget);
+  });
+
+  testWidgets('failures show as a toast and offline shows the strip', (t) async {
+    await open(t);
+    app.say('Someone already updated Milk.');
+    await t.pumpAndSettle();
+    expect(find.text('Someone already updated Milk.'), findsOneWidget);
+    (app.device as DemoDevice).connection.add(false);
+    await t.pumpAndSettle();
+    expect(find.text('Offline — changes sync automatically'), findsOneWidget);
+  });
+
+  for (final (size, scale) in [(const Size(320, 640), 1.0), (const Size(390, 844), 2.0)]) {
+    testWidgets('no overflow and big enough targets at $size, text x$scale', (t) async {
+      final handle = t.ensureSemantics();
+      await open(t, size: size, textScale: scale);
+      await expectLater(t, meetsGuideline(androidTapTargetGuideline));
+      await expectLater(t, meetsGuideline(labeledTapTargetGuideline));
+      await tap(t, find.text('Home Stock'));
+      await tap(t, find.text('Family'));
+      await tap(t, find.text('Invite by phone'));
+      await t.tapAt(const Offset(10, 10));
+      await t.pumpAndSettle();
+      await tap(t, find.text('Stores'));
+      await t.scrollUntilVisible(find.textContaining('H-E-B ·'), 200, scrollable: find.byType(Scrollable).first);
+      await tap(t, find.textContaining('H-E-B ·'));
+      await expectLater(t, meetsGuideline(androidTapTargetGuideline));
+      await tap(t, find.text('Edit'));
+      handle.dispose();
+    });
+  }
+}
+

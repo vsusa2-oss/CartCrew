@@ -1,0 +1,138 @@
+import 'dart:async';
+
+import 'package:material_ui/material_ui.dart';
+
+import '../data/app_state.dart';
+import '../data/models.dart';
+import 'quick_add.dart';
+import 'stores_tab.dart';
+import 'widgets.dart';
+
+class StockTab extends StatelessWidget {
+  const StockTab({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final app = AppState.of(context);
+    final stock = app.stock.where((s) => s.inStock).toList();
+    return ListView(padding: const EdgeInsets.only(bottom: 96), children: [
+      const ConnectionNotice(),
+      if (app.loading) const Skeleton(rows: 5)
+      else if (stock.isEmpty) const EmptyState(icon: Icons.kitchen_outlined, title: 'Items checked off as Bought appear here automatically')
+      else
+        for (final c in Category.values)
+          if (stock.where((s) => s.category == c).toList() case final rows when rows.isNotEmpty)
+            ExpansionTile(
+              key: PageStorageKey(c), initiallyExpanded: true, shape: const Border(),
+              title: Text('${c.label} (${rows.length})', style: Theme.of(context).textTheme.titleMedium),
+              childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+              children: [for (final s in rows) Padding(padding: const EdgeInsets.only(bottom: 8), child: _StockCard(s))],
+            ),
+    ]);
+  }
+}
+
+void _restock(BuildContext context, StockEntry s) {
+  final app = AppState.read(context);
+  showUndo(context, '${s.name} is back on the list for ${app.storeName(s.preferredStoreId)}', app.lists!.restock(s));
+}
+
+class _StockCard extends StatelessWidget {
+  const _StockCard(this.s);
+  final StockEntry s;
+  @override
+  Widget build(BuildContext context) {
+    final app = AppState.of(context);
+    final theme = Theme.of(context);
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(14, 8, 8, 8),
+        child: Row(children: [
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(s.name, style: theme.textTheme.titleMedium),
+              Text('Bought by ${app.nameOf(s.lastBoughtBy)} · ${shortDate(s.lastBoughtAt)}\n${app.storeName(s.preferredStoreId)}', style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
+            ]),
+          ),
+          FilledButton.tonal(onPressed: () => _restock(context, s), child: const Text('Running low')),
+        ]),
+      ),
+    );
+  }
+}
+
+class SearchScreen extends StatefulWidget {
+  const SearchScreen({super.key});
+  @override
+  State<SearchScreen> createState() => _SearchScreenState();
+}
+
+class _SearchScreenState extends State<SearchScreen> {
+  final _text = TextEditingController();
+  Timer? _debounce;
+  String _q = '';
+
+  @override
+  void dispose() {
+    _debounce?.cancel();
+    _text.dispose();
+    super.dispose();
+  }
+
+  void _typed(String v) {
+    _debounce?.cancel();
+    setState(() {});
+    _debounce = Timer(const Duration(milliseconds: 200), () => setState(() => _q = normalize(v)));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final app = AppState.of(context);
+    final busy = normalize(_text.text) != _q;
+    final items = _q.isEmpty ? <Item>[] : app.items.where((i) => i.nameLower.contains(_q)).toList();
+    final stock = _q.isEmpty ? <StockEntry>[] : app.stock.where((s) => s.inStock && normalize(s.name).contains(_q)).toList();
+    final open = items.where((i) => i.status == ItemStatus.toBuy || i.status == ItemStatus.notAvailable);
+    // A bought item that is in stock already shows as its stock row; older ones show once per name.
+    final seen = {...stock.map((s) => normalize(s.name)), ...open.map((i) => i.nameLower)};
+    final archived = items.where((i) => (i.status == ItemStatus.bought || i.status == ItemStatus.noLongerNeeded) && seen.add(i.nameLower));
+    final none = open.isEmpty && stock.isEmpty && archived.isEmpty;
+
+    Widget row({required String name, required String storeId, required Widget status, required String who, required String action, required VoidCallback onAction}) => ListTile(
+      title: Text(name, style: Theme.of(context).textTheme.titleMedium),
+      subtitle: Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 2, children: [Text('${app.storeName(storeId)} · $who'), status]),
+      trailing: TextButton(onPressed: onAction, child: Text(action)),
+    );
+    void addAgain(Item i) => showUndo(context, '${i.name} is back on the list', app.lists!.add(name: i.name, storeId: i.storeId, category: i.category, qty: i.qty, notes: i.notes));
+
+    return Scaffold(
+      appBar: AppBar(
+        title: TextField(
+          controller: _text, autofocus: true, textInputAction: TextInputAction.search,
+          decoration: InputDecoration(
+            hintText: 'Search lists and home stock', border: InputBorder.none, enabledBorder: InputBorder.none, filled: false,
+            suffixIcon: _text.text.isEmpty ? null : IconButton(tooltip: 'Clear', icon: const Icon(Icons.close), onPressed: () {
+              _text.clear();
+              _typed('');
+            }),
+          ),
+          onChanged: _typed,
+        ),
+        bottom: busy ? const PreferredSize(preferredSize: Size.fromHeight(3), child: LinearProgressIndicator(minHeight: 3)) : null,
+      ),
+      body: ListView(children: [
+        const ConnectionNotice(offlineText: "Offline — searching what's saved on this phone"),
+        if (_q.isNotEmpty && none && !busy)
+          EmptyState(icon: Icons.search_off, title: 'No matches', action: "Quick-Add '${tidy(_text.text)}'", onAction: () => openItemSheet(context, name: tidy(_text.text))),
+        for (final i in open)
+          row(
+            name: i.name, storeId: i.storeId, status: StatusPill(i.status), who: app.nameOf(i.addedBy), action: 'Jump to store',
+            onAction: () => Navigator.pushReplacement(context, MaterialPageRoute<void>(builder: (_) => ShopScreen(storeId: i.storeId))),
+          ),
+        for (final s in stock)
+          row(name: s.name, storeId: s.preferredStoreId, status: const StatusPill(ItemStatus.bought, label: 'In stock'), who: app.nameOf(s.lastBoughtBy), action: 'Restock', onAction: () => _restock(context, s)),
+        for (final i in archived)
+          row(name: i.name, storeId: i.storeId, status: StatusPill(i.status), who: app.nameOf(i.boughtBy ?? i.addedBy), action: 'Restock', onAction: () => addAgain(i)),
+      ]),
+    );
+  }
+}

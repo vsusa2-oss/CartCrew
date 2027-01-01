@@ -1,0 +1,114 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{db}/documents {
+    function isSignedIn() { return request.auth != null; }
+    function uid() { return request.auth.uid; }
+    function memberPath(hid) { return /databases/$(db)/documents/households/$(hid)/members/$(request.auth.uid); }
+    function isMember(hid) { return isSignedIn() && exists(memberPath(hid)); }
+    function isAdmin(hid) { return isMember(hid) && get(memberPath(hid)).data.role == 'ADMIN'; }
+    function changed() { return request.resource.data.diff(resource.data).affectedKeys(); }
+    function str(d, k, max) { return d[k] is string && d[k].size() <= max; }
+    function optStr(d, k, max) { return d.get(k, null) == null || str(d, k, max); }
+    function optUrl(d, k) { return d.get(k, null) == null || (str(d, k, 2000) && d[k].matches('^https?://.+')); }
+    function validCategory(c) { return c in ['groceries', 'pharmacy', 'clothing', 'home', 'hardware', 'other']; }
+
+    // phoneE164 must match the verified phone in the token; householdId is set by Cloud Functions only.
+    match /users/{userId} {
+      function phoneOk() {
+        return request.resource.data.get('phoneE164', null) == null
+          || request.resource.data.phoneE164 == request.auth.token.get('phone_number', null);
+      }
+      allow read: if isSignedIn() && uid() == userId;
+      allow create: if isSignedIn() && uid() == userId && phoneOk() && request.resource.data.get('householdId', null) == null;
+      allow update: if isSignedIn() && uid() == userId && phoneOk() && !changed().hasAny(['householdId', 'createdAt']);
+      allow delete: if false;
+    }
+
+    match /storeCache/{key} { allow read: if isSignedIn(); allow write: if false; }
+
+    match /households/{hid} {
+      allow read: if isMember(hid);
+      // plan, backupCode and invite counters are server-only.
+      allow update: if isAdmin(hid) && changed().hasOnly(['name', 'photoUrl', 'country', 'postalCode'])
+        && str(request.resource.data, 'name', 60) && request.resource.data.name.size() >= 2
+        && request.resource.data.country in ['US', 'GB', 'IN'] && str(request.resource.data, 'postalCode', 10)
+        && optUrl(request.resource.data, 'photoUrl');
+      allow create, delete: if false;
+
+      // Role changes and removal go through manageMember, which keeps at least one admin.
+      match /members/{memberId} {
+        allow read: if isMember(hid);
+        allow update: if isSignedIn() && uid() == memberId
+          && changed().hasOnly(['lastActiveAt', 'displayName', 'avatarUrl'])
+          && str(request.resource.data, 'displayName', 60) && optUrl(request.resource.data, 'avatarUrl');
+        allow create, delete: if false;
+      }
+
+      match /invitations/{iid} { allow read: if isAdmin(hid); allow write: if false; }
+      match /activityLogs/{lid} { allow read: if isMember(hid); allow write: if false; }
+
+      match /stores/{sid} {
+        function validStore(d) {
+          return d.keys().hasOnly(['name', 'category', 'source', 'openCount', 'placeId', 'distanceMeters', 'colorHex', 'lat', 'lng'])
+            && str(d, 'name', 80) && d.name.size() >= 1 && str(d, 'category', 40)
+            && d.source in ['places', 'osm', 'custom'] && optStr(d, 'placeId', 300) && optStr(d, 'colorHex', 9);
+        }
+        allow read: if isMember(hid);
+        allow create: if isMember(hid) && validStore(request.resource.data) && request.resource.data.openCount == 0;
+        allow update: if isMember(hid) && validStore(request.resource.data) && !changed().hasAny(['openCount', 'source', 'placeId']);
+        allow delete: if false;
+      }
+
+      match /items/{iid} {
+        function validItem(d) {
+          return d.keys().hasOnly(['name', 'nameLower', 'storeId', 'category', 'status', 'addedBy', 'updatedBy', 'updatedAt',
+              'qty', 'notes', 'photoUrl', 'linkUrl', 'boughtBy', 'boughtAt', 'dismissedBy', 'alsoTappedBy'])
+            && str(d, 'name', 120) && d.name.size() >= 2 && str(d, 'nameLower', 150)
+            && str(d, 'storeId', 300) && d.storeId.size() > 0 && validCategory(d.category)
+            && d.updatedBy == uid() && d.updatedAt == request.time
+            && optStr(d, 'qty', 40) && optStr(d, 'notes', 500) && optUrl(d, 'photoUrl') && optUrl(d, 'linkUrl');
+        }
+        function purchaseUntouched() { return !changed().hasAny(['boughtBy', 'boughtAt']); }
+        // The state machine. A second shopper's BOUGHT lands on an already-BOUGHT item and is
+        // refused here, so the first credit always survives, even from an offline queue.
+        function validTransition(a, b) {
+          return (a.status == b.status && purchaseUntouched())
+            || (a.status == 'TO_BUY' && b.status == 'BOUGHT' && b.boughtBy == uid() && b.boughtAt == request.time)
+            || (a.status == 'TO_BUY' && b.status == 'NOT_AVAILABLE' && purchaseUntouched())
+            || (a.status == 'TO_BUY' && b.status == 'NO_LONGER_NEEDED' && b.dismissedBy == uid() && purchaseUntouched())
+            || (a.status in ['NOT_AVAILABLE', 'NO_LONGER_NEEDED'] && b.status == 'TO_BUY' && purchaseUntouched())
+            || (a.status == 'BOUGHT' && b.status == 'TO_BUY' && a.boughtBy == uid() && b.boughtBy == null && b.boughtAt == null);
+        }
+        // A tap is recorded by a separate write that may only add or remove the caller's own uid.
+        function ownTapOnly() {
+          let was = resource.data.get('alsoTappedBy', []).toSet();
+          let now = request.resource.data.get('alsoTappedBy', []).toSet();
+          return changed().hasOnly(['alsoTappedBy']) && now.difference(was).union(was.difference(now)).hasOnly([uid()]);
+        }
+        allow read: if isMember(hid);
+        allow create: if isMember(hid) && validItem(request.resource.data)
+          && request.resource.data.status == 'TO_BUY' && request.resource.data.addedBy == uid()
+          && request.resource.data.get('boughtBy', null) == null && request.resource.data.get('alsoTappedBy', []).size() == 0;
+        allow update: if isMember(hid) && (ownTapOnly()
+          || (validItem(request.resource.data) && !changed().hasAny(['addedBy', 'alsoTappedBy'])
+              && validTransition(resource.data, request.resource.data)));
+        // Undo of an add only.
+        allow delete: if isMember(hid) && resource.data.addedBy == uid() && resource.data.status == 'TO_BUY';
+      }
+
+      match /homeStock/{stkId} {
+        function validStock(d) {
+          return d.keys().hasOnly(['name', 'nameLower', 'category', 'preferredStoreId', 'lastBoughtBy', 'lastBoughtAt', 'inStock'])
+            && str(d, 'name', 120) && str(d, 'nameLower', 150) && validCategory(d.category)
+            && str(d, 'preferredStoreId', 300) && str(d, 'lastBoughtBy', 128) && d.inStock is bool;
+        }
+        allow read: if isMember(hid);
+        allow create: if isMember(hid) && validStock(request.resource.data);
+        // false -> false is refused so two offline restocks of one product create one list item.
+        allow update: if isMember(hid) && validStock(request.resource.data)
+          && (resource.data.inStock || request.resource.data.inStock);
+        allow delete: if isMember(hid);
+      }
+    }
+  }
+}

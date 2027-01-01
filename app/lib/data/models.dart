@@ -1,0 +1,275 @@
+import 'dart:convert';
+
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:crypto/crypto.dart';
+
+typedef Json = Map<String, dynamic>;
+typedef Doc = DocumentSnapshot<Json>;
+
+const anyStoreId = 'any';
+const deletedUid = 'deleted';
+
+enum ItemStatus {
+  toBuy('TO_BUY', 'To buy'),
+  bought('BOUGHT', 'Bought'),
+  notAvailable('NOT_AVAILABLE', 'Unavailable'),
+  noLongerNeeded('NO_LONGER_NEEDED', 'Skipped');
+
+  const ItemStatus(this.code, this.label);
+  final String code;
+  final String label;
+  static ItemStatus parse(Object? code) => values.firstWhere((s) => s.code == code, orElse: () => toBuy);
+}
+
+enum Category {
+  groceries('Groceries'),
+  pharmacy('Pharmacy'),
+  clothing('Clothing'),
+  home('Home & Utensils'),
+  hardware('Hardware'),
+  other('Other');
+
+  const Category(this.label);
+  final String label;
+  static Category parse(Object? name) => values.firstWhere((c) => c.name == name, orElse: () => other);
+}
+
+enum Country {
+  us('US', 'United States', '1', 'ZIP code', '78641'),
+  gb('GB', 'United Kingdom', '44', 'Postcode', 'SW1A 1AA'),
+  india('IN', 'India', '91', 'PIN code', '560001');
+
+  const Country(this.code, this.label, this.dialCode, this.postalLabel, this.postalHint);
+  final String code, label, dialCode, postalLabel, postalHint;
+  static Country parse(Object? code) => values.firstWhere((c) => c.code == code, orElse: () => us);
+
+  /// Same patterns as requirePostal() in functions/src/households.ts.
+  bool validPostal(String v) => switch (this) {
+    us => RegExp(r'^\d{5}(-\d{4})?$'),
+    gb => RegExp(r'^([A-Z]{1,2}\d[A-Z\d]? ?\d[A-Z]{2}|GIR ?0AA)$'),
+    india => RegExp(r'^[1-9]\d{2} ?\d{3}$'),
+  }.hasMatch(v.trim().toUpperCase());
+
+  String distance(int meters) {
+    final (value, unit) = this == india ? (meters / 1000, 'km') : (meters / 1609.344, 'mi');
+    return '${value.toStringAsFixed(1)} $unit';
+  }
+}
+
+String tidy(String s) => s.trim().replaceAll(RegExp(r'\s+'), ' ');
+String normalize(String name) => tidy(name).toLowerCase();
+
+/// Must match stockId() in functions/src/common.ts.
+String stockIdFor(String name) => sha256.convert(utf8.encode(normalize(name))).toString().substring(0, 24);
+
+DateTime? _time(Object? v) => v is Timestamp ? v.toDate() : null;
+
+class Item {
+  Item.fromDoc(Doc d) : this._(d.id, d.data()!, d.metadata.hasPendingWrites);
+  Item._(this.id, Json d, this.pending)
+    : name = d['name'] as String? ?? '',
+      storeId = d['storeId'] as String? ?? anyStoreId,
+      category = Category.parse(d['category']),
+      status = ItemStatus.parse(d['status']),
+      addedBy = d['addedBy'] as String? ?? '',
+      qty = d['qty'] as String?,
+      notes = d['notes'] as String?,
+      photoUrl = d['photoUrl'] as String?,
+      linkUrl = d['linkUrl'] as String?,
+      boughtBy = d['boughtBy'] as String?,
+      // The server fills timestamps in; until it does, the change was made just now.
+      boughtAt = _time(d['boughtAt']) ?? (d['status'] == 'BOUGHT' ? DateTime.now() : null),
+      updatedAt = _time(d['updatedAt']) ?? DateTime.now(),
+      tappedBy = [...?(d['alsoTappedBy'] as List?)?.cast<String>()];
+
+  final String id, name, storeId, addedBy;
+  final Category category;
+  final ItemStatus status;
+  final String? qty, notes, photoUrl, linkUrl, boughtBy;
+  final DateTime? boughtAt;
+  final DateTime updatedAt;
+  final List<String> tappedBy;
+  final bool pending;
+
+  /// Every shopper records their own tap, so the credited buyer is filtered out here.
+  Iterable<String> get alsoTappedBy => status == ItemStatus.bought ? tappedBy.where((u) => u != boughtBy) : const [];
+  String get nameLower => normalize(name);
+  String get details => [qty, notes].where((s) => s != null && s.isNotEmpty).join(' · ');
+}
+
+class Store {
+  Store.fromDoc(Doc d)
+    : id = d.id,
+      name = d.data()!['name'] as String? ?? '',
+      distanceMeters = (d.data()!['distanceMeters'] as num?)?.toInt(),
+      placeId = d.data()!['source'] == 'places' ? d.data()!['placeId'] as String? : null,
+      lat = (d.data()!['lat'] as num?)?.toDouble(),
+      lng = (d.data()!['lng'] as num?)?.toDouble();
+
+  final String id, name;
+  final int? distanceMeters;
+  final String? placeId;
+  final double? lat, lng;
+
+  Uri get mapsUri => Uri.https('www.google.com', '/maps/search/', {
+    'api': '1',
+    'query': lat != null && placeId == null ? '$lat,$lng' : name,
+    'query_place_id': ?placeId,
+  });
+}
+
+/// A search result from getNearbyStores, not yet one of the home's stores.
+class NearbyStore {
+  NearbyStore.fromJson(Json d)
+    : placeId = d['placeId'] as String,
+      name = d['name'] as String,
+      category = d['category'] as String? ?? 'store',
+      source = d['source'] as String,
+      distanceMeters = (d['distanceMeters'] as num).toInt(),
+      lat = (d['lat'] as num).toDouble(),
+      lng = (d['lng'] as num).toDouble();
+  final String placeId, name, category, source;
+  final int distanceMeters;
+  final double lat, lng;
+}
+
+class StockEntry {
+  StockEntry.fromDoc(Doc d)
+    : id = d.id,
+      raw = d.data()!,
+      name = d.data()!['name'] as String? ?? '',
+      category = Category.parse(d.data()!['category']),
+      preferredStoreId = d.data()!['preferredStoreId'] as String? ?? anyStoreId,
+      lastBoughtBy = d.data()!['lastBoughtBy'] as String? ?? '',
+      lastBoughtAt = _time(d.data()!['lastBoughtAt']) ?? DateTime.now(),
+      inStock = d.data()!['inStock'] as bool? ?? false;
+  final String id, name, preferredStoreId, lastBoughtBy;
+  final Category category;
+  final DateTime lastBoughtAt;
+  final bool inStock;
+
+  /// The stored fields, so Undo can put the row back exactly.
+  final Json raw;
+}
+
+class Member {
+  Member.fromDoc(Doc d)
+    : uid = d.id,
+      name = d.data()!['displayName'] as String? ?? 'Member',
+      phoneMasked = d.data()!['phoneMasked'] as String? ?? '',
+      isAdmin = d.data()!['role'] == 'ADMIN',
+      lastActiveAt = _time(d.data()!['lastActiveAt']);
+  final String uid, name, phoneMasked;
+  final bool isAdmin;
+  final DateTime? lastActiveAt;
+}
+
+class Invite {
+  Invite.fromDoc(Doc d)
+    : id = d.id,
+      phoneMasked = d.data()!['phoneMasked'] as String? ?? '',
+      isAdmin = d.data()!['role'] == 'ADMIN',
+      code = d.data()!['backupCode'] as String? ?? '',
+      expiresAt = _time(d.data()!['expiresAt']) ?? DateTime.now(),
+      lastSentAt = _time(d.data()!['lastSentAt']) ?? DateTime.now();
+  final String id, phoneMasked, code;
+  final bool isAdmin;
+  final DateTime expiresAt, lastSentAt;
+}
+
+class Activity {
+  Activity.fromDoc(Doc d)
+    : actorUid = d.data()!['actorUid'] as String? ?? '',
+      actorName = d.data()!['actorName'] as String? ?? '',
+      summary = d.data()!['summary'] as String? ?? '',
+      type = d.data()!['type'] as String? ?? '',
+      createdAt = _time(d.data()!['createdAt']) ?? DateTime.now();
+  final String actorUid, actorName, summary, type;
+  final DateTime createdAt;
+}
+
+class Household {
+  Household.fromDoc(Doc d)
+    : id = d.id,
+      name = d.data()!['name'] as String? ?? '',
+      country = Country.parse(d.data()!['country']),
+      postalCode = d.data()!['postalCode'] as String? ?? '',
+      code = d.data()!['backupCode'] as String? ?? '',
+      photoUrl = d.data()!['photoUrl'] as String?;
+  final String id, name, postalCode, code;
+  final Country country;
+  final String? photoUrl;
+}
+
+const mcpServerUrl = 'https://mcp.cartcrew.app/mcp';
+
+enum Assistant {
+  gemini('Gemini'),
+  siri('Siri'),
+  chatgpt('ChatGPT'),
+  claude('Claude'),
+  other('Another assistant');
+
+  const Assistant(this.label);
+  final String label;
+  bool get usesServer => this == chatgpt || this == claude || this == other;
+  static Assistant? parse(Object? name) => values.where((a) => a.name == name).firstOrNull;
+}
+
+/// An assistant that holds a live access token for this person's home.
+class ConnectedApp {
+  ConnectedApp.fromDoc(Doc d)
+    : id = d.id,
+      assistant = Assistant.parse(d.data()!['source']) ?? Assistant.other,
+      name = d.data()!['clientName'] as String? ?? 'Assistant',
+      canWrite = (d.data()!['scopes'] as List? ?? const []).contains('items:write'),
+      lastUsedAt = _time(d.data()!['lastUsedAt']);
+  final String id, name;
+  final Assistant assistant;
+  final bool canWrite;
+  final DateTime? lastUsedAt;
+}
+
+class QuietHours {
+  const QuietHours(this.start, this.end);
+  final String start, end;
+}
+
+class Profile {
+  Profile.fromDoc(Doc d)
+    : displayName = d.data()?['displayName'] as String? ?? '',
+      householdId = d.data()?['householdId'] as String?,
+      phone = d.data()?['phoneE164'] as String?,
+      assistant = Assistant.parse(d.data()?['assistant']),
+      quietHours = switch (d.data()?['quietHours']) {
+        {'start': final String s, 'end': final String e} => QuietHours(s, e),
+        _ => null,
+      };
+  final String displayName;
+  final String? householdId, phone;
+  final Assistant? assistant;
+  final QuietHours? quietHours;
+}
+
+const _keywords = {
+  Category.pharmacy: 'paracetamol acetaminophen ibuprofen aspirin tylenol advil crocin dolo medicine tablet tablets capsule syrup ointment bandage '
+      'bandages vitamin vitamins antacid inhaler thermometer sanitizer sunscreen plaster plasters prescription',
+  Category.clothing: 'shirt shirts tshirt tie ties trousers jeans pants shorts socks sock dress skirt saree sari kurta jacket coat sweater hoodie '
+      'shoes sandals belt hat cap gloves scarf underwear bra pyjamas pajamas',
+  Category.hardware: 'screw screws nail nails hammer drill bulb bulbs battery batteries tape paint brush wire plug fuse hinge glue wrench '
+      'screwdriver sandpaper hose extension ladder',
+  Category.home: 'toilet tissue tissues towel towels detergent soap shampoo bleach sponge sponges mop broom bucket pan pot plate plates bowl '
+      'bowls cup cups mug knife spoon spoons fork forks foil napkins trash bin candle candles pillow sheets toothpaste toothbrush utensils',
+  Category.groceries: 'milk bread egg eggs rice dal atta flour sugar salt oil ghee butter cheese yogurt curd paneer chicken fish meat beef lamb '
+      'tomato tomatoes onion onions potato potatoes garlic ginger banana bananas apple apples fruit vegetables spinach carrot carrots '
+      'cereal pasta noodles tea coffee juice water snacks biscuits cookies chips spices masala turmeric cumin beans lentils yoghurt',
+};
+
+/// Guesses a category from whole words, in the order above, so "toilet paper" and "blue tie size M" land well.
+Category guessCategory(String name) {
+  final words = normalize(name.replaceAll(RegExp(r't[- ]shirt', caseSensitive: false), 'tshirt')).split(RegExp(r'[^a-z]+')).toSet();
+  for (final MapEntry(:key, :value) in _keywords.entries) {
+    if (value.split(' ').any(words.contains)) return key;
+  }
+  return Category.other;
+}

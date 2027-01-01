@@ -1,0 +1,7 @@
+node_modules/
+functions/lib/
+.secret.local
+.env*
+*.log
+.firebase/
+.DS_Store

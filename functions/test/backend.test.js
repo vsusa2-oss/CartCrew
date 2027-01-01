@@ -1,0 +1,214 @@
+// Runs inside `firebase emulators:exec` (npm test). Callables run in-process; Firestore triggers run in the emulator.
+const { test, before, beforeEach, after } = require("node:test");
+const assert = require("node:assert/strict");
+process.env.GCLOUD_PROJECT ??= "demo-cartcrew";
+for (const line of require("node:fs").readFileSync(`${__dirname}/../secret.local.example`, "utf8").trim().split("\n")) {
+  const [k, v] = line.split("=");
+  process.env[k] = v;
+}
+const fns = require("../lib/index.js");
+const { db, stockId, maskPhone, Timestamp } = require("../lib/common.js");
+const { summarize, inQuietHours } = require("../lib/activity.js");
+const { metersBetween, } = require("../lib/stores.js");
+
+const A = "+15125550100", B = "+15125550101", C = "+15125550102";
+const as = (uid, phone, data, extra = {}) => ({ data, auth: { uid, token: { phone_number: phone, auth_time: Date.now() / 1000, ...extra } } });
+const call = (name, uid, phone, data, extra) => fns[name].run(as(uid, phone, data, extra));
+const fails = (p, code) => assert.rejects(p, (e) => { assert.equal(e.code, code, e.message); return true; });
+const until = async (fn, what) => {
+  for (let i = 0; i < 100; i++) { if (await fn()) return; await new Promise((r) => setTimeout(r, 100)); }
+  assert.fail(`timed out: ${what}`);
+};
+const user = (uid, name) => db.doc(`users/${uid}`).set({ displayName: name, householdId: null });
+const home = async () => {
+  await user("ana", "Ana");
+  return (await call("createHousehold", "ana", A, { name: "The Sharma Home", country: "US", postalCode: "78641" })).householdId;
+};
+const invite = (hid, phone, role = "MEMBER") => call("sendPhoneInvite", "ana", A, { householdId: hid, phoneE164: phone, role });
+const item = (over = {}) => ({ name: "Milk", nameLower: "milk", storeId: "any", category: "groceries", status: "TO_BUY", addedBy: "ana", updatedBy: "ana", updatedAt: Timestamp.now(), alsoTappedBy: [], ...over });
+
+before(() => assert.ok(process.env.FIRESTORE_EMULATOR_HOST, "run with npm test"));
+beforeEach(async () => { for (const c of await db.listCollections()) await db.recursiveDelete(c); });
+after(() => db.terminate());
+
+test("creates a home with an admin, a code and no second home", async () => {
+  const hid = await home();
+  const h = await db.doc(`households/${hid}`).get();
+  assert.match(h.get("backupCode"), /^[2-9A-Z]{6}$/);
+  assert.equal((await db.doc(`households/${hid}/members/ana`).get()).get("role"), "ADMIN");
+  assert.equal((await db.doc("users/ana").get()).get("householdId"), hid);
+  await fails(call("createHousehold", "ana", A, { name: "Two", country: "US", postalCode: "78641" }), "already-exists");
+});
+
+test("checks postal codes per country", async () => {
+  for (const [country, postalCode, ok] of [["US", "7864", false], ["GB", "SW1A 1AA", true], ["GB", "78641", false], ["IN", "560001", true], ["IN", "060001", false], ["FR", "75001", false]]) {
+    const uid = `u${country}${postalCode}`.replace(/ /g, "");
+    const p = call("createHousehold", uid, A, { name: "Home", country, postalCode });
+    if (ok) await p; else await fails(p, "invalid-argument");
+  }
+});
+
+test("invite stores no raw phone or token, and joins by link", async () => {
+  const hid = await home(); await user("ben", "Ben");
+  const inv = await invite(hid, B, "ADMIN");
+  const raw = JSON.stringify((await db.doc(`households/${hid}/invitations/${inv.inviteId}`).get()).data());
+  assert.ok(!raw.includes(B) && !raw.includes(inv.joinUrl.split("/").pop()));
+  assert.equal(inv.smsSent, false);
+  assert.equal((await call("getPendingInvites", "ben", B)).invites[0].householdName, "The Sharma Home");
+  const token = inv.joinUrl.split("/").pop();
+  await fails(call("acceptInvite", "cy", C, { token }), "failed-precondition");
+  assert.deepEqual(await call("acceptInvite", "ben", B, { token }), { householdId: hid, role: "ADMIN" });
+  assert.equal((await db.doc(`joinCodes/${inv.backupCode}`).get()).exists, false);
+  await fails(call("acceptInvite", "ben2", B, { token }), "failed-precondition");
+});
+
+test("invite code is tied to the phone; home code is open to any verified phone", async () => {
+  const hid = await home();
+  const inv = await invite(hid, B);
+  await fails(call("acceptInvite", "cy", C, { backupCode: inv.backupCode }), "failed-precondition");
+  await fails(call("acceptInvite", "cy", undefined, { backupCode: inv.backupCode }), "failed-precondition");
+  const code = (await db.doc(`households/${hid}`).get()).get("backupCode");
+  assert.equal((await call("acceptInvite", "cy", C, { backupCode: code.toLowerCase() })).role, "MEMBER");
+  await fails(call("acceptInvite", "dee", B, { backupCode: "ZZZZZZ" }), "not-found");
+});
+
+test("guessing codes is rate limited", async () => {
+  for (let i = 0; i < 10; i++) await fails(call("acceptInvite", "eve", C, { backupCode: "ZZZZZ" + (i % 8 + 2) }), "not-found");
+  await fails(call("acceptInvite", "eve", C, { backupCode: "ZZZZZZ" }), "resource-exhausted");
+});
+
+test("revoked and expired invites are refused, and the cron expires old ones", async () => {
+  const hid = await home();
+  const r = await invite(hid, B);
+  assert.deepEqual(await call("revokeInvite", "ana", A, { householdId: hid, inviteId: r.inviteId }), { status: "REVOKED" });
+  await fails(call("acceptInvite", "ben", B, { token: r.joinUrl.split("/").pop() }), "not-found");
+  const e = await invite(hid, B);
+  const ref = db.doc(`households/${hid}/invitations/${e.inviteId}`);
+  await ref.update({ expiresAt: Timestamp.fromMillis(Date.now() - 1000) });
+  await fails(call("acceptInvite", "ben", B, { token: e.joinUrl.split("/").pop() }), "deadline-exceeded");
+  await fns.cleanupExpiredInvites.run({});
+  assert.equal((await ref.get()).get("status"), "EXPIRED");
+});
+
+test("invite limits: admin only, 10 a day, 60 seconds between resends", async () => {
+  const hid = await home();
+  await fails(call("sendPhoneInvite", "ben", B, { householdId: hid, phoneE164: C, role: "MEMBER" }), "permission-denied");
+  await fails(invite(hid, "+1555"), "invalid-argument");
+  const first = await invite(hid, B);
+  await fails(call("resendInvite", "ana", A, { householdId: hid, inviteId: first.inviteId }), "resource-exhausted");
+  await db.doc(`households/${hid}/invitations/${first.inviteId}`).update({ lastSentAt: Timestamp.fromMillis(Date.now() - 61_000) });
+  const again = await call("resendInvite", "ana", A, { householdId: hid, inviteId: first.inviteId, phoneE164: B });
+  assert.notEqual(again.joinUrl, first.joinUrl);
+  for (let i = 0; i < 8; i++) await invite(hid, `+1512555011${i}`);
+  await fails(invite(hid, C), "resource-exhausted");
+});
+
+test("15 members at most, even when two people join at once", async () => {
+  const hid = await home();
+  for (let i = 0; i < 13; i++) await db.doc(`households/${hid}/members/m${i}`).set({ role: "MEMBER", displayName: `M${i}` });
+  const code = (await db.doc(`households/${hid}`).get()).get("backupCode");
+  const r = await Promise.allSettled([call("acceptInvite", "x", B, { backupCode: code }), call("acceptInvite", "y", C, { backupCode: code })]);
+  assert.equal(r.filter((x) => x.status === "fulfilled").length, 1);
+  assert.equal((await db.collection(`households/${hid}/members`).get()).size, 15);
+});
+
+test("a home always keeps an admin", async () => {
+  const hid = await home(); await user("ben", "Ben");
+  await call("acceptInvite", "ben", B, { token: (await invite(hid, B)).joinUrl.split("/").pop() });
+  const manage = (by, phone, uid, action) => call("manageMember", by, phone, { householdId: hid, uid, action });
+  await fails(manage("ben", B, "ana", "remove"), "permission-denied");
+  await fails(manage("ana", A, "ana", "remove"), "failed-precondition");
+  await manage("ana", A, "ben", "promote");
+  await manage("ana", A, "ana", "remove");
+  assert.equal((await db.doc("users/ana").get()).get("householdId"), null);
+  await manage("ben", B, "ben", "remove"); // last one out deletes the home
+  assert.equal((await db.doc(`households/${hid}`).get()).exists, false);
+});
+
+test("deleting an account needs a fresh sign-in and an admin left behind, then anonymises", async () => {
+  const hid = await home(); await user("ben", "Ben");
+  await call("acceptInvite", "ben", B, { token: (await invite(hid, B)).joinUrl.split("/").pop() });
+  await fails(call("deleteAccount", "ana", A, {}, { auth_time: 1 }), "failed-precondition");
+  await fails(call("deleteAccount", "ana", A, {}), "failed-precondition");
+  await db.doc(`households/${hid}/items/i1`).set(item({ addedBy: "ben", updatedBy: "ben", status: "BOUGHT", boughtBy: "ben", boughtAt: Timestamp.now() }));
+  await until(async () => !(await db.collection(`households/${hid}/activityLogs`).where("type", "==", "ITEM_ADDED").get()).empty, "log");
+  await call("deleteAccount", "ben", B, {});
+  const i = (await db.doc(`households/${hid}/items/i1`).get()).data();
+  assert.deepEqual([i.addedBy, i.boughtBy, i.updatedBy], ["deleted", "deleted", "deleted"]);
+  assert.equal((await db.doc("users/ben").get()).exists, false);
+  const logs = (await db.collection(`households/${hid}/activityLogs`).get()).docs.map((d) => JSON.stringify(d.data()));
+  assert.ok(logs.length && logs.every((l) => !l.includes("Ben") && !l.includes('"ben"')));
+});
+
+test("transitionItemStatus follows the state machine and keeps the first buyer", async () => {
+  const hid = await home();
+  await db.doc(`households/${hid}/members/ben`).set({ role: "MEMBER", displayName: "Ben" });
+  await db.doc(`households/${hid}/items/i1`).set(item());
+  const go = (uid, toStatus, more) => call("transitionItemStatus", uid, A, { householdId: hid, itemId: "i1", toStatus, ...more });
+  await fails(go("eve", "BOUGHT"), "permission-denied");
+  await go("ana", "NOT_AVAILABLE", { note: "shelf empty" });
+  await fails(go("ana", "BOUGHT"), "aborted");
+  await go("ana", "TO_BUY");
+  const [x, y] = await Promise.all([go("ana", "BOUGHT"), go("ben", "BOUGHT")]);
+  const d = (await db.doc(`households/${hid}/items/i1`).get()).data();
+  const second = d.boughtBy === "ana" ? "ben" : "ana";
+  assert.deepEqual(d.alsoTappedBy, [second]);
+  assert.equal(x.homeStockId ?? y.homeStockId, stockId("milk"));
+  assert.equal((await db.collection(`households/${hid}/homeStock`).get()).size, 1);
+  await fails(go(second, "TO_BUY"), "aborted");
+});
+
+test("item writes drive openCount and the activity feed", async () => {
+  const hid = await home();
+  const h = db.doc(`households/${hid}`);
+  await h.collection("stores").doc("costco").set({ name: "Costco", category: "warehouse", source: "custom", openCount: 0 });
+  const count = async (s) => (await h.collection("stores").doc(s).get()).get("openCount");
+  await h.collection("items").doc("i1").set(item({ storeId: "costco" }));
+  await h.collection("items").doc("i2").set(item({ storeId: "costco", name: "Rice" }));
+  await until(async () => (await count("costco")) === 2, "2 open at Costco");
+  await h.collection("items").doc("i1").update({ storeId: "any" });
+  await until(async () => (await count("costco")) === 1 && (await count("any")) === 1, "moved");
+  await h.collection("items").doc("i1").update({ status: "BOUGHT", boughtBy: "ana" });
+  await until(async () => (await count("any")) === 0, "bought");
+  const logs = async () => (await h.collection("activityLogs").get()).docs.map((d) => `${d.get("actorName")} ${d.get("summary")}`).sort();
+  await until(async () => (await logs()).length === 4, "4 logs");
+  assert.deepEqual(await logs(), ["Ana added Milk for Costco", "Ana added Rice for Costco", "Ana bought Milk", "Ana moved Milk to Any store"]);
+});
+
+test("text messages are limited per phone and per IP", async () => {
+  const sms = (phone, ip) => fns.limitOtpSms.run({ additionalUserInfo: { phoneNumber: phone }, ipAddress: ip });
+  for (let i = 0; i < 5; i++) await sms(A, `1.1.1.${i}`);
+  await assert.rejects(sms(A, "1.1.1.9"), (e) => e.code === "resource-exhausted" && e.details.retryAfter > 3500);
+  for (let i = 0; i < 10; i++) await sms(`+1512555020${i}`, "2.2.2.2");
+  await fails(sms("+15125550299", "2.2.2.2"), "resource-exhausted");
+});
+
+test("store search uses OSM without a Places key, then the cache", async () => {
+  const real = globalThis.fetch; let calls = 0;
+  globalThis.fetch = async (url) => {
+    calls++;
+    return Response.json(String(url).includes("nominatim") ? [{ lat: "30.57", lon: "-97.85" }]
+      : { elements: [{ type: "node", id: 1, lat: 30.6, lon: -97.85, tags: { name: "H-E-B", shop: "supermarket" } }, { type: "way", id: 2, center: { lat: 30.571, lon: -97.85 }, tags: { name: "CVS", amenity: "pharmacy" } }] });
+  };
+  try {
+    const q = { country: "US", postalCode: "78641", radiusMeters: 8000 };
+    const one = await call("getNearbyStores", "ana", A, q);
+    assert.deepEqual([one.cached, ...one.stores.map((s) => s.name)], [false, "CVS", "H-E-B"]);
+    const two = await call("getNearbyStores", "ana", A, q);
+    assert.deepEqual([two.cached, calls], [true, 2]);
+    await fails(call("getNearbyStores", "ana", A, { country: "US", lat: 999, lng: 0 }), "invalid-argument");
+    globalThis.fetch = async () => { throw new Error("down"); };
+    await fails(call("getNearbyStores", "ana", A, { ...q, postalCode: "10001" }), "unavailable");
+  } finally { globalThis.fetch = real; }
+});
+
+test("notification text, quiet hours, distance, masking", () => {
+  const l = (type, itemId, summary, actorName = "Ana") => ({ type, itemId, summary, actorName, actorUid: "ana" });
+  assert.deepEqual(summarize([l("ITEM_ADDED", "1", "added Milk"), l("ITEM_BOUGHT", "1", "bought Milk"), l("ITEM_BOUGHT", "2", "bought Rice"), l("ITEM_REOPENED", "2", "put Rice back"), l("MEMBER_JOINED", null, "joined the home")]), ["Ana bought Milk", "Ana joined the home"]);
+  const q = { start: "22:00", end: "07:00", tz: "America/Chicago" };
+  assert.equal(inQuietHours(q, new Date("2027-01-01T05:00:00Z")), true); // 23:00
+  assert.equal(inQuietHours(q, new Date("2027-01-01T18:00:00Z")), false); // 12:00
+  assert.equal(inQuietHours(undefined), false);
+  assert.ok(Math.abs(metersBetween({ lat: 0, lng: 0 }, { lat: 0, lng: 1 }) - 111195) < 10);
+  assert.equal(maskPhone("+15125554821"), "+1 •••-•••-4821");
+});
