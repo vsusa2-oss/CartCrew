@@ -3,6 +3,7 @@
 set -euo pipefail
 echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules >/dev/null
 sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm; sudo udevadm settle; sudo chmod 666 /dev/kvm
+export ANDROID_AVD_HOME=$HOME/.android/avd; mkdir -p "$ANDROID_AVD_HOME" # where avdmanager writes and the emulator looks
 S=$ANDROID_HOME I='system-images;android-35;google_apis;x86_64'
 { yes || true; } 2>/dev/null | "$S/cmdline-tools/latest/bin/sdkmanager" --install "$I" emulator platform-tools >/dev/null
 echo no | "$S/cmdline-tools/latest/bin/avdmanager" create avd -n phone -k "$I" -d pixel_6 >/dev/null
@@ -19,5 +20,6 @@ done
 adb install "$1"; adb logcat -c
 adb shell am start -W -n app.cartcrew/.MainActivity; sleep 40
 adb exec-out screencap -p > screenshot.png
+echo '--- screenshot, base64'; base64 -w 0 screenshot.png; echo # readable from the log alone
 adb logcat -d | grep -E 'flutter|AndroidRuntime|FirebaseApp' | tail -40 || true
 adb shell pidof app.cartcrew
