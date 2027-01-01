@@ -17,5 +17,6 @@ for f in createHousehold sendPhoneInvite acceptInvite getPendingInvites getNearb
 done
 expect 'assistant address' "\"issuer\":\"$S\"" "$(get "$S/.well-known/oauth-authorization-server")"
 expect 'assistant calls need sign-in' '^401' "$(get -o /dev/null -w '%{http_code}' -X POST "$S/mcp")"
+expect 'a refused token says so' 'error="invalid_token"' "$(get -D - -o /dev/null -X POST -H 'Authorization: Bearer x' "$S/mcp")"
 expect 'lists are private' 'PERMISSION_DENIED|403' "$(get "https://firestore.googleapis.com/v1/projects/$P/databases/(default)/documents/households")"
 exit $bad
