@@ -270,9 +270,17 @@ export const manageMember = onCall(async (req) => {
       throw new HttpsError("failed-precondition", "Make someone else an admin first.", { reason: "TRANSFER_ADMIN" });
     }
     if (action === "demote" && members.length === 1) throw new HttpsError("failed-precondition", "A home needs an admin.");
+    // Someone who is removed knows the home code, so it is replaced. Otherwise they could walk straight back in.
+    const swap = action === "remove" && !leaving ? { home: await tx.get(ref), next: await freeCode(tx, householdCode) } : null;
     if (action !== "remove") {
       tx.update(them.ref, { role: action === "promote" ? "ADMIN" : "MEMBER" });
       return false;
+    }
+    if (swap) {
+      const old = swap.home.get("backupCode");
+      if (old) tx.delete(db.doc(`joinCodes/${old}`));
+      tx.create(swap.next.ref, { householdId: hid, inviteId: null });
+      tx.update(ref, { backupCode: swap.next.code });
     }
     tx.delete(them.ref);
     tx.set(db.doc(`users/${target}`), { householdId: null }, { merge: true });

@@ -127,6 +127,17 @@ test("a home always keeps an admin", async () => {
   assert.equal((await db.doc(`households/${hid}`).get()).exists, false);
 });
 
+test("removing someone replaces the home code they know", async () => {
+  const hid = await home(); await user("ben", "Ben");
+  const code = async () => (await db.doc(`households/${hid}`).get()).get("backupCode");
+  const old = await code();
+  await call("acceptInvite", "ben", B, { backupCode: old });
+  await call("manageMember", "ana", A, { householdId: hid, uid: "ben", action: "remove" });
+  assert.notEqual(await code(), old);
+  await fails(call("acceptInvite", "ben", B, { backupCode: old }), "not-found");
+  await call("acceptInvite", "ben", B, { backupCode: await code() });
+});
+
 test("deleting an account needs a fresh sign-in and an admin left behind, then anonymises", async () => {
   const hid = await home(); await user("ben", "Ben");
   await call("acceptInvite", "ben", B, { token: (await invite(hid, B)).joinUrl.split("/").pop() });

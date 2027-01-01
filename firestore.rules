@@ -25,7 +25,7 @@ service cloud.firestore {
       match /connectedApps/{appId} { allow read: if isSignedIn() && uid() == userId; allow write: if false; }
     }
 
-    match /storeCache/{key} { allow read: if isSignedIn(); allow write: if false; }
+    // Everything not named here, such as tokens, codes, limits and the store cache, is closed to every client.
 
     match /households/{hid} {
       allow read: if isMember(hid);

@@ -6,6 +6,11 @@ cd "$(dirname "$0")/.."
 . scripts/api.sh
 
 gcloud firestore databases describe --project "$P" &>/dev/null || gcloud firestore databases create --project "$P" --location nam5 --quiet
+# The database can't be deleted by accident, and each day's copy is kept for a week.
+gcloud firestore databases update --database '(default)' --project "$P" --delete-protection --quiet >/dev/null || echo '::warning::Delete protection could not be switched on.'
+[[ -n $(gcloud firestore backups schedules list --database '(default)' --project "$P" --format 'value(name)') ]] \
+  || gcloud firestore backups schedules create --database '(default)' --project "$P" --recurrence daily --retention 7d --quiet >/dev/null || echo '::warning::Daily backups could not be switched on.'
+
 api GET "https://firebasestorage.googleapis.com/v1alpha/projects/$P/defaultBucket" '' 404 | grep -q '"bucket"' \
   || api POST "https://firebasestorage.googleapis.com/v1alpha/projects/$P/defaultBucket" '{"location":"US-CENTRAL1"}' 409 >/dev/null
 

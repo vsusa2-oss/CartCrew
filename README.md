@@ -7,6 +7,8 @@ One shopping list for the whole family, on Android, iPhone and the web.
 - `hosting/` Plain web pages, including the one where someone approves an assistant.
 - `firestore.rules`, `storage.rules` Who may read and change what.
 
+**[Architecture and data flow diagrams](docs/ARCHITECTURE.md)** · **[Security and privacy](docs/SECURITY.md)**
+
 ## Connect Firebase
 
 1. Create a project in the [Firebase console](https://console.firebase.google.com) with an ID starting with `cartcrew`, and choose the Blaze plan.

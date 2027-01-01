@@ -49,7 +49,7 @@ class _FamilyTabState extends State<FamilyTab> {
 
   Future<void> _remove(Member m) async {
     final app = AppState.read(context);
-    if (await confirm(context, title: 'Remove ${m.name}?', body: "They lose access to this home's lists right away.", action: 'Remove')) {
+    if (await confirm(context, title: 'Remove ${m.name}?', body: "They lose access to this home's lists right away. The home code changes too, so the old one won't let them back in.", action: 'Remove')) {
       await _act(() => app.api.manageMember(app.household!.id, m.uid, 'remove'), '${m.name} was removed');
     }
   }

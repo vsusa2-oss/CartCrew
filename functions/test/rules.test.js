@@ -38,7 +38,7 @@ beforeEach(async () => {
 after(() => env.cleanup());
 
 test("outsiders see and change nothing", async () => {
-  for (const p of [P, `${P}/members/ana`, `${P}/items/i1`, `${P}/stores/any`, `${P}/invitations/v1`, "joinCodes/ABC234", "users/ana"]) await assertFails(getDoc(doc(eve, p)));
+  for (const p of [P, `${P}/members/ana`, `${P}/items/i1`, `${P}/stores/any`, `${P}/invitations/v1`, "joinCodes/ABC234", "users/ana", "storeCache/US_78641_12000", "oauthTokens/x", "oauthClients/x", "rateLimits/x", "idempotency/x", "notifyBatches/h1"]) await assertFails(getDoc(doc(eve, p)));
   await assertFails(getDocs(collection(eve, `${P}/items`)));
   await assertFails(setDoc(doc(eve, `${P}/items/x`), newItem("eve")));
   await assertFails(setDoc(doc(eve, `${P}/members/eve`), { role: "ADMIN", displayName: "Eve" }));
