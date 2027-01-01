@@ -120,7 +120,7 @@ class AppState extends ChangeNotifier {
   Future<void> _loadPictures() async {
     final names = [..._unseen];
     _unseen.clear();
-    // Returns the names that nobody has looked up yet.
+    // Returns the names that have no picture yet.
     Future<List<String>> read(List<String> names, List<Source> from) async {
       final missing = <String>[];
       await Future.wait(names.map((name) async {
@@ -128,9 +128,10 @@ class AppState extends ChangeNotifier {
         for (final source in from) {
           try {
             final d = await firestore().doc('pictures/$id').get(GetOptions(source: source));
-            if (!d.exists) continue;
-            final bytes = d.data()!['bytes'];
-            if (bytes is Blob) _pictures[id] = (bytes: bytes.bytes, credit: d.data()!['credit'] as String);
+            // No picture last time: the server decides when to look again.
+            final bytes = d.data()?['bytes'];
+            if (bytes is! Blob) continue;
+            _pictures[id] = (bytes: bytes.bytes, credit: d.data()!['credit'] as String);
             return;
           } catch (_) {
             // Not on this phone yet, or offline.

@@ -30,13 +30,13 @@ const Answer = z.object({ question: words(200), items: z.array(z.object({
   name: words(120), qty: words(40), notes: words(300), dish: words(60), newStore: words(80), category: z.enum(CATEGORIES).catch("other"), stores: z.array(z.number()).catch([]),
 })) });
 
-export async function gemini(rules: string, input: object, schema: object): Promise<unknown> {
+export async function gemini(rules: string, input: object, schema: object, more: object[] = []): Promise<unknown> {
   const url = `https://aiplatform.googleapis.com/v1/projects/${process.env.GCLOUD_PROJECT}/locations/global/publishers/google/models/${MODEL}:generateContent`;
   const res = await fetch(url, {
-    method: "POST", signal: AbortSignal.timeout(15_000), headers: { Authorization: `Bearer ${await google.token()}`, "Content-Type": "application/json" },
+    method: "POST", signal: AbortSignal.timeout(more.length ? 40_000 : 15_000), headers: { Authorization: `Bearer ${await google.token()}`, "Content-Type": "application/json" },
     body: JSON.stringify({
       systemInstruction: { parts: [{ text: rules }] },
-      contents: [{ role: "user", parts: [{ text: JSON.stringify(input) }] }],
+      contents: [{ role: "user", parts: [{ text: JSON.stringify(input) }, ...more] }],
       generationConfig: { responseMimeType: "application/json", responseSchema: schema, temperature: 0.2, maxOutputTokens: 8000 },
     }),
   });

@@ -251,33 +251,41 @@ test("a dish becomes ingredients with likely stores, and bad answers are dropped
   } finally { globalThis.fetch = real; }
 });
 
-test("pictures are found once, kept with their credit, and misses are remembered", async () => {
+test("pictures are found once, kept with their credit, and misses are remembered for a week", async () => {
   const real = globalThis.fetch; let asks = 0, down = false;
   google.token = async () => "test";
-  globalThis.fetch = async (url) => {
+  const reply = (o) => Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify(o) }] } }] });
+  globalThis.fetch = async (url, init) => {
     const u = new URL(url);
     if (u.host === "en.wikipedia.org") {
       assert.ok(!u.searchParams.get("titles").includes("|Evil|"));
       return Response.json({ query: { redirects: [{ from: "Jean jacket", to: "Denim jacket" }], pages: [
-        { title: "Denim jacket", pageimage: "A b.jpg", thumbnail: { source: "https://upload.wikimedia.org/a.jpg" } }, { title: "Nope", missing: true }] } });
+        { title: "Denim", pageimage: "cloth.jpg", thumbnail: { source: "https://thumb.wikimedia.org/0.jpg" } },
+        { title: "Denim jacket", pageimage: "A b.jpg", thumbnail: { source: "https://thumb.wikimedia.org/1.jpg" } }, { title: "Nope", missing: true }] } });
     }
-    if (u.host === "upload.wikimedia.org") return down ? new Response("busy", { status: 429 }) : new Response(Buffer.from([1, 2, 3]), { headers: { "content-type": "image/jpeg" } });
+    if (u.host === "thumb.wikimedia.org") return down ? new Response("busy", { status: 429 }) : new Response(Buffer.from([Number(u.pathname[1]), 2, 3]), { headers: { "content-type": "image/jpeg" } });
+    const parts = JSON.parse(init.body).contents[0].parts;
+    if (parts.length > 1) { assert.deepEqual(parts.slice(1).map((p) => p.text ?? p.inlineData.mimeType), ["Item 0, photo 0:", "image/jpeg", "Item 0, photo 1:", "image/jpeg"]); return reply({ picks: [{ number: 0, photo: 1 }, { number: 1, photo: 7 }] }); }
     asks++;
-    return Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify({ items: [{ number: 0, titles: ["Nope", "Jean jacket", "a|Evil|b"] }, { number: 1, titles: [] }] }) }] } }] });
+    return reply({ items: [{ number: 0, titles: ["Nope", "Denim", "Jean jacket", "a|Evil|b"] }, { number: 1, titles: [] }] });
   };
-  const at = (n) => db.doc(`pictures/${stockId(n)}`).get();
+  const at = (n) => db.doc(`pictures/${stockId(n)}`);
+  const find = (names) => call("findPictures", "ana", A, { names });
   try {
     down = true;
-    await call("findPictures", "ana", A, { names: ["Denim Jacket"] });
-    assert.equal((await at("denim jacket")).exists, false);
+    await fails(find(["Denim Jacket"]), "unavailable");
+    assert.equal((await at("denim jacket").get()).exists, false);
     down = false;
-    assert.deepEqual(await call("findPictures", "ana", A, { names: ["Denim Jacket", "asdf gh", "denim  jacket"] }), { found: 1 });
-    const d = await at("denim jacket");
+    await at("denim jacket").set({ credit: null, bytes: null });
+    assert.deepEqual(await find(["Denim Jacket", "asdf gh", "denim  jacket"]), { found: 1 });
+    const d = await at("denim jacket").get();
     assert.deepEqual([d.get("credit"), [...d.get("bytes")]], ["https://en.wikipedia.org/wiki/File:A%20b.jpg", [1, 2, 3]]);
-    assert.equal((await at("asdf gh")).get("bytes"), null);
-    await call("findPictures", "ana", A, { names: ["denim jacket", "asdf gh"] });
+    await find(["denim jacket", "asdf gh"]);
     assert.equal(asks, 2);
-    await fails(call("findPictures", "ana", A, { names: "x" }), "invalid-argument");
+    await at("asdf gh").update({ missedAt: Timestamp.fromMillis(Date.now() - 8 * 86_400_000) });
+    await find(["asdf gh"]).catch(() => {});
+    assert.equal(asks, 3);
+    await fails(find("x"), "invalid-argument");
   } finally { globalThis.fetch = real; }
 });
 

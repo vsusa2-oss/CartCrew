@@ -192,6 +192,8 @@ sequenceDiagram
     G-->>F: Article titles
     F->>W: Main photo of each article
     W-->>F: Photos and credit links
+    F->>G: Which photo shows it best?
+    G-->>F: The best one, or none
     F->>D: Saves a copy
     A->>D: Reads the picture
   end
