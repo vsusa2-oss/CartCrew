@@ -1,0 +1,11 @@
+name: Check the live sandbox
+on:
+  push: { paths: [scripts/check-live.sh, .github/workflows/check-live.yml] }
+  workflow_run: { workflows: [Test and deploy], types: [completed], branches: [main] }
+permissions: { contents: read }
+jobs:
+  live:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: . ./deploy.env && scripts/check-live.sh "https://$PROJECT.web.app"
