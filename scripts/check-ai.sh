@@ -19,10 +19,11 @@ curl -sS -m 70 "https://us-central1-$P.cloudfunctions.net/getNearbyStores" -H "A
 N=(Rice Biryani Shoes 'Denim jacket' Clothes Paneer 'Garam masala' Milk 'Toilet paper' Paracetamol 'AA batteries' 'Kala chana' Coriander Atta 'Dish soap' 'T-shirt')
 curl -sS -m 130 "https://us-central1-$P.cloudfunctions.net/findPictures" -H "Authorization: Bearer $S" -H 'Content-Type: application/json' \
   -d "$(jq -cn '{data:{names:$ARGS.positional}}' --args "${N[@]}")" | jq -c '.result // .'
+gcloud logging read 'resource.labels.service_name="findpictures" severity>=WARNING' --project "$P" --limit 4 --freshness 1h --format 'value(jsonPayload.error,jsonPayload.message,textPayload)' || true
 echo '::group::Pictures'
 for n in "${N[@]}"; do
   h=$(printf %s "${n,,}" | sha256sum | cut -c1-24)
-  curl -sS -H "Authorization: Bearer $S" "https://firestore.googleapis.com/v1/projects/$P/databases/(default)/documents/pictures/$h" | jq -r --arg n "$n" '"picture|\($n)|\(.fields.credit.stringValue)|\(.fields.bytes.bytesValue)"' || echo "picture|$n|missing|"
+  curl -sS -H "Authorization: Bearer $S" "https://firestore.googleapis.com/v1/projects/$P/databases/(default)/documents/pictures/$h" | jq -r --arg n "$n" '"picture|\($n)|\(.fields.credit.stringValue // .error.status // "no photo")|\(.fields.bytes.bytesValue // "")"' || echo "picture|$n|missing|"
 done
 echo '::endgroup::'
 for try in 1 2 3; do
