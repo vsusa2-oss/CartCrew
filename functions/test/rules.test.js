@@ -65,7 +65,10 @@ test("users can't claim a phone or a home", async () => {
   await assertFails(setDoc(doc(ana, "users/ana"), mine({ phoneE164: "+15125550999" })));
   await assertFails(setDoc(doc(ana, "users/ana"), mine({ householdId: "h1" })));
   await assertSucceeds(setDoc(doc(ana, "users/ana"), mine({ phoneE164: "+15125550100" })));
-  await assertFails(updateDoc(doc(ana, "users/ana"), { householdId: "h1" }));
+  await assertFails(updateDoc(doc(ana, "users/ana"), { householdId: "h2" }));
+  await assertFails(updateDoc(doc(ana, "users/ana"), { homeIds: ["h2"] }));
+  await assertSucceeds(updateDoc(doc(ana, "users/ana"), { householdId: "h1" })); // opens a home she belongs to
+  await assertFails(updateDoc(doc(ana, "users/ana"), { householdId: null }));
   await assertSucceeds(updateDoc(doc(ana, "users/ana"), { fcmTokens: arrayUnion("t") }));
 });
 

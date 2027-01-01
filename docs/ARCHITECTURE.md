@@ -99,7 +99,7 @@ Boxes marked "off until set up" are built but not in use.
 | App | Firestore | HTTPS, encrypted stream | Firebase ID token, then security rules |
 | App | Storage | HTTPS | Firebase ID token, then storage rules |
 | App | Callable functions | HTTPS | Firebase ID token, then checks in the function |
-| Assistant | Gateway (`/mcp`, `/v1`) | HTTPS | OAuth access token, one hour, one home |
+| Assistant | Gateway (`/mcp`, `/v1`) | HTTPS | OAuth access token, one hour, for the home the person has open |
 | Functions | Firestore, Storage, Messaging, Gemini | Google's network | The functions' own service account, no key file |
 | Functions | OpenStreetMap | HTTPS | None. Only an area is sent |
 | Functions | Wikipedia | HTTPS | None. Only article titles are sent |
@@ -245,7 +245,8 @@ erDiagram
   USERS {
     string displayName
     string phoneE164 "only its owner can read it"
-    string householdId "set by the server"
+    string householdId "the home that is open"
+    array homeIds "every home, set by the server"
     array fcmTokens "notification addresses"
   }
   HOUSEHOLDS {

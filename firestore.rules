@@ -12,15 +12,18 @@ service cloud.firestore {
     function optUrl(d, k) { return d.get(k, null) == null || (str(d, k, 2000) && d[k].matches('^https?://.+')); }
     function validCategory(c) { return c in ['groceries', 'pharmacy', 'clothing', 'home', 'hardware', 'other']; }
 
-    // phoneE164 must match the verified phone in the token; householdId is set by Cloud Functions only.
+    // phoneE164 must match the verified phone in the token; homeIds is set by Cloud Functions only.
+    // householdId is the home that is open, so people may point it at any home they belong to.
     match /users/{userId} {
       function phoneOk() {
         return request.resource.data.get('phoneE164', null) == null
           || request.resource.data.phoneE164 == request.auth.token.get('phone_number', null);
       }
       allow read: if isSignedIn() && uid() == userId;
-      allow create: if isSignedIn() && uid() == userId && phoneOk() && request.resource.data.get('householdId', null) == null;
-      allow update: if isSignedIn() && uid() == userId && phoneOk() && !changed().hasAny(['householdId', 'createdAt']);
+      allow create: if isSignedIn() && uid() == userId && phoneOk() && request.resource.data.get('householdId', null) == null
+        && !('homeIds' in request.resource.data);
+      allow update: if isSignedIn() && uid() == userId && phoneOk() && !changed().hasAny(['homeIds', 'createdAt'])
+        && (!changed().hasAny(['householdId']) || (str(request.resource.data, 'householdId', 128) && isMember(request.resource.data.householdId)));
       allow delete: if false;
       match /connectedApps/{appId} { allow read: if isSignedIn() && uid() == userId; allow write: if false; }
     }

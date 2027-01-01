@@ -32,14 +32,37 @@ before(() => assert.ok(process.env.FIRESTORE_EMULATOR_HOST, "run with npm test")
 beforeEach(async () => { for (const c of await db.listCollections()) await db.recursiveDelete(c); });
 after(() => db.terminate());
 
-test("creates a home with an admin, a code and no second home", async () => {
+test("creates a home with an admin, and a code", async () => {
   const hid = await home();
   const h = await db.doc(`households/${hid}`).get();
   assert.match(h.get("backupCode"), /^[2-9A-Z]{6}$/);
   assert.equal(h.get("address"), null);
   assert.equal((await db.doc(`households/${hid}/members/ana`).get()).get("role"), "ADMIN");
   assert.equal((await db.doc("users/ana").get()).get("householdId"), hid);
-  await fails(call("createHousehold", "ana", A, { name: "Two", country: "US", postalCode: "78641" }), "already-exists");
+});
+
+test("two homes: create, join, leave, delete", async () => {
+  const one = await home(); await user("ben", "Ben");
+  const ana = async () => { const d = (await db.doc("users/ana").get()).data(); return [d.householdId, d.homeIds]; };
+  await db.doc("users/ana").set({ displayName: "Ana", householdId: one }); // a profile from before second homes
+  const two = (await call("createHousehold", "ana", A, { name: "Pune Home", country: "IN", postalCode: "411001" })).householdId;
+  assert.deepEqual(await ana(), [two, [one, two]]);
+  const code = async (h) => (await db.doc(`households/${h}`).get()).get("backupCode");
+  await call("acceptInvite", "ben", B, { backupCode: await code(one) });
+  await call("acceptInvite", "ben", B, { backupCode: await code(two) });
+  assert.deepEqual((await db.doc("users/ben").get()).get("homeIds"), [one, two]);
+  await call("acceptInvite", "ben", B, { backupCode: await code(one) }); // already in: just opens it
+  await call("manageMember", "ana", A, { householdId: two, uid: "ben", action: "remove" }); // not the one they have open
+  assert.deepEqual([(await db.doc("users/ben").get()).get("householdId"), (await db.doc("users/ben").get()).get("homeIds")], [one, [one]]);
+  await fails(call("deleteAccount", "ana", A, {}), "failed-precondition"); // ana is the only admin where ben still lives
+  assert.ok((await db.doc(`households/${two}`).get()).exists);
+  await call("manageMember", "ana", A, { householdId: two, uid: "ana", action: "remove" });
+  assert.deepEqual(await ana(), [one, [one]]);
+  for (let i = 0; i < 4; i++) await call("createHousehold", "ana", A, { name: `Home ${i}`, country: "US", postalCode: "78641" });
+  await fails(call("createHousehold", "ana", A, { name: "Sixth", country: "US", postalCode: "78641" }), "failed-precondition");
+  await call("manageMember", "ana", A, { householdId: one, uid: "ben", action: "promote" });
+  await call("deleteAccount", "ana", A, {});
+  assert.deepEqual((await db.collection("households").get()).docs.map((d) => d.id), [one]);
 });
 
 test("checks postal codes per country", async () => {

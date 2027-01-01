@@ -13,7 +13,7 @@ import {
 } from "./common.js";
 import { addLog } from "./activity.js";
 
-export const MAX_MEMBERS = 15, MAX_INVITES_PER_DAY = 10, INVITE_TTL = 7 * DAY;
+export const MAX_MEMBERS = 15, MAX_INVITES_PER_DAY = 10, INVITE_TTL = 7 * DAY, MAX_HOMES = 5;
 const SMS_SECRETS = [PHONE_HASH_SALT, TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, TWILIO_FROM];
 
 const POSTAL: Record<string, RegExp> = {
@@ -34,6 +34,16 @@ const requireRole = (v: unknown): Role => {
   if (v !== "ADMIN" && v !== "MEMBER") throw new HttpsError("invalid-argument", "Role must be ADMIN or MEMBER.");
   return v;
 };
+
+/** Every home a person belongs to. `householdId` is the one they have open; profiles from before second homes have only that. */
+function homesOf(user: DocumentSnapshot): string[] {
+  return [...new Set([...((user.get("homeIds") as string[] | undefined) ?? []), user.get("householdId") as string | null | undefined])].filter((h): h is string => !!h);
+}
+function withHome(user: DocumentSnapshot, hid: string) {
+  const homes = homesOf(user);
+  if (homes.length >= MAX_HOMES) throw new HttpsError("failed-precondition", `You can belong to ${MAX_HOMES} homes. Leave one first.`);
+  return { householdId: hid, homeIds: [...homes, hid] };
+}
 
 const tokenPhone = (req: CallableRequest) => req.auth?.token.phone_number as string | undefined;
 
@@ -58,9 +68,8 @@ export const createHousehold = onCall(async (req) => {
   return db.runTransaction(async (tx) => {
     const userRef = db.doc(`users/${uid}`);
     const user = await tx.get(userRef);
-    if (user.get("householdId")) throw new HttpsError("already-exists", "You already belong to a home.");
     const { code, ref: codeRef } = await freeCode(tx, householdCode);
-    const ref = db.collection("households").doc();
+    const ref = db.collection("households").doc(), mine = withHome(user, ref.id);
     tx.create(ref, {
       name, country, postalCode, area: `${country}_${postalCode}`, address, photoUrl, backupCode: code, createdBy: uid, plan: "free",
       inviteCountToday: 0, inviteResetAt: Timestamp.fromMillis(Date.now() + DAY), createdAt: FieldValue.serverTimestamp(),
@@ -68,7 +77,7 @@ export const createHousehold = onCall(async (req) => {
     tx.create(codeRef, { householdId: ref.id, inviteId: null });
     tx.create(ref.collection("members").doc(uid), memberDoc(user, "ADMIN", tokenPhone(req)));
     tx.create(ref.collection("stores").doc("any"), { name: "Any store", category: "any", source: "custom", openCount: 0 });
-    tx.set(userRef, { householdId: ref.id }, { merge: true });
+    tx.set(userRef, mine, { merge: true });
     return { householdId: ref.id, backupCode: code };
   });
 });
@@ -227,8 +236,11 @@ export const acceptInvite = onCall({ secrets: [PHONE_HASH_SALT] }, async (req) =
     const [user, home, members] = await Promise.all([tx.get(userRef), tx.get(ref), tx.get(ref.collection("members"))]);
     if (!home.exists) throw new HttpsError("not-found", "That home no longer exists.");
     const mine = members.docs.find((m) => m.id === uid);
-    if (mine) return { householdId: hid, role: mine.get("role") as Role };
-    if (user.get("householdId")) throw new HttpsError("failed-precondition", "Leave your current home before joining another.");
+    if (mine) {
+      tx.set(userRef, { householdId: hid }, { merge: true }); // opens it
+      return { householdId: hid, role: mine.get("role") as Role };
+    }
+    const homes = withHome(user, hid);
 
     let role: Role = "MEMBER";
     const inv = iid ? await tx.get(ref.collection("invitations").doc(iid)) : null;
@@ -245,7 +257,7 @@ export const acceptInvite = onCall({ secrets: [PHONE_HASH_SALT] }, async (req) =
     if (inv) closeInvite(tx, inv, "ACCEPTED");
     const member = memberDoc(user, role, phone);
     tx.create(ref.collection("members").doc(uid), member);
-    tx.set(userRef, { householdId: hid }, { merge: true });
+    tx.set(userRef, homes, { merge: true });
     addLog(tx, hid, `join_${uid}_${Date.now()}`, { type: "MEMBER_JOINED", actorUid: uid, actorName: member.displayName, summary: "joined the home", plan: home.get("plan") });
     return { householdId: hid, role };
   });
@@ -272,7 +284,8 @@ export const manageMember = onCall(async (req) => {
     if (action === "demote" && members.length === 1) throw new HttpsError("failed-precondition", "A home needs an admin.");
     // Someone who is removed knows the home code, so it is replaced. Otherwise they could walk straight back in.
     const swap = action === "remove" && !leaving ? { home: await tx.get(ref), next: await freeCode(tx, householdCode) } : null;
-    if (action !== "remove") {
+    const user = action === "remove" ? await tx.get(db.doc(`users/${target}`)) : null;
+    if (!user) {
       tx.update(them.ref, { role: action === "promote" ? "ADMIN" : "MEMBER" });
       return false;
     }
@@ -283,7 +296,8 @@ export const manageMember = onCall(async (req) => {
       tx.update(ref, { backupCode: swap.next.code });
     }
     tx.delete(them.ref);
-    tx.set(db.doc(`users/${target}`), { householdId: null }, { merge: true });
+    const left = homesOf(user).filter((h) => h !== hid), open = user.get("householdId");
+    tx.set(user.ref, { homeIds: left, householdId: open && open !== hid ? open : left[0] ?? null }, { merge: true });
     return members.length === 1;
   });
   if (last) await deleteHousehold(hid);
@@ -305,16 +319,18 @@ export const deleteAccount = onCall({ timeoutSeconds: 300 }, async (req) => {
     throw new HttpsError("failed-precondition", "Confirm it's you first.", { reason: "REAUTH" });
   }
   const userRef = db.doc(`users/${uid}`);
-  const hid = (await userRef.get()).get("householdId") as string | null | undefined;
-  if (hid) {
-    const members = (await household(hid).collection("members").get()).docs;
+  const homes = await Promise.all(homesOf(await userRef.get()).map(async (hid) => ({ hid, members: (await household(hid).collection("members").get()).docs })));
+  // All homes are checked before any is touched.
+  for (const { members } of homes) {
     const admins = members.filter((m) => m.get("role") === "ADMIN");
     if (members.length > 1 && admins.length === 1 && admins[0].id === uid) {
       throw new HttpsError("failed-precondition", "Make someone else an admin first.", { reason: "TRANSFER_ADMIN" });
     }
+  }
+  for (const { hid, members } of homes) {
     if (members.every((m) => m.id === uid)) {
       await deleteHousehold(hid);
-    } else {
+    } else if (members.some((m) => m.id === uid)) {
       await anonymize(hid, uid);
       // Re-checks the admin rule in a transaction, in case roles changed meanwhile.
       await manageMember.run({ ...req, data: { householdId: hid, uid, action: "remove" } } as CallableRequest);

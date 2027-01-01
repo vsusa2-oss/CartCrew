@@ -305,6 +305,7 @@ class Profile {
   Profile.fromDoc(Doc d)
     : displayName = d.data()?['displayName'] as String? ?? '',
       householdId = d.data()?['householdId'] as String?,
+      homeIds = {...?(d.data()?['homeIds'] as List?)?.cast<String>(), ?(d.data()?['householdId'] as String?)},
       phone = d.data()?['phoneE164'] as String?,
       assistant = Assistant.parse(d.data()?['assistant']),
       quietHours = switch (d.data()?['quietHours']) {
@@ -312,7 +313,9 @@ class Profile {
         _ => null,
       };
   final String displayName;
+  /// The home that is open, one of [homeIds].
   final String? householdId, phone;
+  final Set<String> homeIds;
   final Assistant? assistant;
   final QuietHours? quietHours;
 }

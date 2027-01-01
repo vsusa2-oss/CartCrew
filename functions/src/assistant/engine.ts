@@ -316,7 +316,7 @@ export async function callTool(ctx: Ctx, name: string, args: unknown): Promise<O
     if (!parsed.success) throw new ToolError("VALIDATION_ERROR", parsed.error.issues.map((i) => `${i.path.join(".") || "input"}: ${i.message}`).join("; "));
     const home = await Home.load(ctx);
     const { idempotencyKey, ...input } = parsed.data as Record<string, unknown> & { idempotencyKey?: string };
-    const run = () => t.run(home, input);
+    const run = async () => ({ ...(await t.run(home, input)), home: home.data.name as string });
     return idempotencyKey && !t.readOnly ? await once(ctx, name, idempotencyKey, input, run) : await run();
   } catch (e) {
     if (e instanceof HttpsError) {

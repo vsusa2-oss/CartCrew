@@ -101,14 +101,23 @@ class _HomeShellState extends State<HomeShell> {
     void push(Widget screen) => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => screen));
     return Scaffold(
       appBar: AppBar(
-        title: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(home?.name ?? '', maxLines: 1, overflow: TextOverflow.ellipsis),
+        title: InkWell(
+          onTap: home == null ? null : () => openHomes(context),
+          child: Semantics(
+            button: true, hint: 'Switch or add a home',
+            child: ConstrainedBox(constraints: const BoxConstraints(minHeight: 48), child: Column(mainAxisAlignment: MainAxisAlignment.center, mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(mainAxisSize: MainAxisSize.min, children: [
+            Flexible(child: Text(home?.name ?? '', maxLines: 1, overflow: TextOverflow.ellipsis)),
+            if (home != null) const Icon(Icons.arrow_drop_down),
+          ]),
           if (home != null)
             Row(spacing: 2, children: [
               Icon(Icons.location_on_outlined, size: 14, color: Theme.of(context).colorScheme.onSurfaceVariant),
               Text(home.postalCode, style: Theme.of(context).textTheme.labelMedium?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant)),
             ]),
-        ]),
+            ])),
+          ),
+        ),
         actions: [
           IconButton(
             tooltip: app.hasUnread ? 'Activity, new updates' : 'Activity', icon: Badge(isLabelVisible: app.hasUnread, child: const Icon(Icons.notifications_outlined)),

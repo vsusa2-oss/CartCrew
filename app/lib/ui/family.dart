@@ -14,6 +14,36 @@ import 'phone_field.dart';
 import 'sign_in.dart';
 import 'widgets.dart';
 
+/// Each home has its own address, shops, lists and family.
+Future<void> openHomes(BuildContext context) => showModalBottomSheet<void>(
+  context: context, isScrollControlled: true, useSafeArea: true,
+  builder: (sheet) {
+    final app = AppState.of(sheet);
+    return SingleChildScrollView(
+      padding: const EdgeInsets.fromLTRB(8, 0, 8, 20),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Padding(padding: const EdgeInsets.fromLTRB(16, 0, 16, 8), child: Text('Your homes', style: Theme.of(sheet).textTheme.titleLarge)),
+        for (final h in app.homes)
+          ListTile(
+            leading: const Icon(Icons.home_outlined), title: Text(h.name), subtitle: Text('${h.postalCode}, ${h.country.label}'),
+            selected: h.id == app.household?.id, trailing: h.id == app.household?.id ? const Icon(Icons.check, semanticLabel: 'Open now') : null,
+            onTap: () {
+              Navigator.pop(sheet);
+              if (h.id != app.household?.id) unawaited(app.openHome(h.id).catchError((Object _) => app.say("Couldn't open ${h.name}.")));
+            },
+          ),
+        ListTile(
+          leading: const Icon(Icons.add_home_outlined), title: const Text('Add another home'), subtitle: const Text('Create one, or join with a code or invite'), enabled: app.online,
+          onTap: () {
+            final nav = Navigator.of(sheet)..pop();
+            nav.push(MaterialPageRoute<void>(builder: (_) => const HomeSetupScreen(another: true)));
+          },
+        ),
+      ]),
+    );
+  },
+);
+
 class FamilyTab extends StatefulWidget {
   const FamilyTab({super.key});
   @override
@@ -138,6 +168,8 @@ class _FamilyTabState extends State<FamilyTab> {
         const SizedBox(height: 8),
         OutlinedButton(onPressed: edit, child: const Text('Edit home')),
       ],
+      const SizedBox(height: 8),
+      OutlinedButton.icon(onPressed: () => openHomes(context), icon: const Icon(Icons.other_houses_outlined), label: const Text('Switch or add a home')),
     ]);
   }
 }

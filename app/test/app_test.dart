@@ -301,6 +301,25 @@ void main() {
     expect([find.widgetWithText(ChoiceChip, 'DMart').evaluate().length, app.localStores.any((s) => s.name == 'Costco')], [0, true]);
   });
 
+  testWidgets('a second home has its own list, and switching brings the first back', (t) async {
+    await open(t);
+    final first = app.household!.name, before = app.activeStores.length;
+    await tap(t, find.text(first));
+    await tap(t, find.text('Add another home'));
+    await tap(t, find.text('Create a new home'));
+    await t.enterText(find.widgetWithText(TextField, 'Home name'), 'Pune Home');
+    await t.enterText(find.widgetWithText(TextField, 'ZIP code'), '10001');
+    await t.pumpAndSettle();
+    await tap(t, find.text('Create home'));
+    expect([app.household!.name, app.activeStores.length, app.homes.length], ['Pune Home', 0, 2]);
+    await tap(t, find.text('Pune Home'));
+    await tap(t, find.text(first));
+    expect([app.household!.name, app.activeStores.length], [first, before]);
+    await app.api.manageMember(app.household!.id, app.uid, 'remove');
+    await t.pumpAndSettle();
+    expect(app.household!.name, 'Pune Home');
+  });
+
   testWidgets('a store named in the item is understood', (t) async {
     await open(t);
     await tap(t, find.text('Add item'));

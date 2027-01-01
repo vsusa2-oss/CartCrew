@@ -87,7 +87,7 @@ class DemoApi implements Api {
     await home.set({'name': name, 'country': country.code, 'postalCode': postalCode, 'area': '${country.code}_$postalCode', 'address': address, 'photoUrl': photoUrl, 'backupCode': 'K7M2QX', 'createdBy': _uid, 'plan': 'free'});
     await home.collection('stores').doc(anyStoreId).set({'name': 'Any store', 'category': 'any', 'source': 'custom', 'openCount': 0});
     await home.collection('members').doc(_uid).set({'role': 'ADMIN', 'displayName': user['displayName'], 'phoneMasked': '', 'joinedAt': Timestamp.now(), 'lastActiveAt': Timestamp.now()});
-    await db.doc('users/$_uid').update({'householdId': hid});
+    await db.doc('users/$_uid').update({'householdId': hid, 'homeIds': {...Profile.fromDoc(await db.doc('users/$_uid').get()).homeIds, hid}.toList()});
     watchForActivity(hid);
   }
 
@@ -143,7 +143,9 @@ class DemoApi implements Api {
     final ref = _home(hid).collection('members').doc(uid);
     if (action != 'remove') return ref.update({'role': action == 'promote' ? 'ADMIN' : 'MEMBER'});
     await ref.delete();
-    if (uid == _uid) await db.doc('users/$uid').update({'householdId': null});
+    if (uid != _uid) return;
+    final left = Profile.fromDoc(await db.doc('users/$uid').get()).homeIds.difference({hid}).toList();
+    await db.doc('users/$uid').update({'householdId': left.firstOrNull, 'homeIds': left});
   }
 
   @override

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:image_picker/image_picker.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:material_ui/material_ui.dart';
@@ -9,12 +11,13 @@ import 'sign_in.dart';
 import 'widgets.dart';
 
 class _Page extends StatelessWidget {
-  const _Page({required this.title, required this.children});
+  const _Page({required this.title, required this.children, this.signOut = true});
+  final bool signOut;
   final String title;
   final List<Widget> children;
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(actions: [TextButton(onPressed: AppState.read(context).signOut, child: const Text('Sign out'))]),
+    appBar: AppBar(actions: [if (signOut) TextButton(onPressed: AppState.read(context).signOut, child: const Text('Sign out'))]),
     body: SafeArea(
       child: Center(
         child: SingleChildScrollView(
@@ -79,13 +82,22 @@ class LinkPhoneScreen extends StatelessWidget {
 
 /// For someone who is signed in but not in a home yet.
 class HomeSetupScreen extends StatefulWidget {
-  const HomeSetupScreen({super.key});
+  const HomeSetupScreen({super.key, this.another = false});
+
+  /// For someone who already has a home.
+  final bool another;
   @override
   State<HomeSetupScreen> createState() => _HomeSetupScreenState();
 }
 
 class _HomeSetupScreenState extends State<HomeSetupScreen> {
   final _code = TextEditingController();
+  @override
+  void initState() {
+    super.initState();
+    if (widget.another) unawaited(AppState.read(context).findInvites(addHome: true));
+  }
+
   @override
   void dispose() {
     _code.dispose();
@@ -96,7 +108,7 @@ class _HomeSetupScreenState extends State<HomeSetupScreen> {
   Widget build(BuildContext context) {
     final app = AppState.of(context);
     final text = Theme.of(context).textTheme;
-    return _Page(title: 'Set up your home', children: [
+    return _Page(title: widget.another ? 'Add another home' : 'Set up your home', signOut: !widget.another, children: [
       if (app.joinError != null) ErrorLine(app.joinError!),
       for (final i in app.foundInvites)
         Card(
@@ -143,7 +155,7 @@ class _HomeFormScreenState extends State<HomeFormScreen> {
   late final _name = TextEditingController(text: widget.existing?.name);
   late final _postal = TextEditingController(text: widget.existing?.postalCode);
   late final _address = TextEditingController(text: widget.existing?.address);
-  late Country _country = widget.existing?.country ?? Country.us;
+  late Country _country = widget.existing?.country ?? AppState.read(context).country;
   String? _photoUrl;
 
   @override
