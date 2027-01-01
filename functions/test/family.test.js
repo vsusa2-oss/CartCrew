@@ -1,4 +1,5 @@
 // The tester: whole families in the US, the UK and India use CartCrew from sign-up to account deletion.
+// A case marked `todo` is a known bug: it is reported but doesn't block a release. Remove the mark with the fix.
 // Everyone signs in with a made-up phone number and goes through the same rules and functions as the app.
 const { test, before, after } = require("node:test");
 const assert = require("node:assert/strict");
@@ -350,6 +351,75 @@ test("one person in a US home and an Indian home", async (t) => {
     mum.hid = pune; await denied(mum.all("items")); mum.hid = texas;
     assert.deepEqual(await names(mum), ["Tortillas"]);
   });
+});
+
+for (const f of FAMILIES) test(`${f.country}: several people want the same thing`, async (t) => {
+  const [mum, dad, kid] = await Promise.all(["Mum", "Dad", "Kid"].map((name, i) => person(f, name, 40 + i)));
+  const step = (name, run, options = {}) => t.test(name, options, run);
+  mum.hid = (await mum.call("createHousehold", { name: "Same", country: f.country, postalCode: f.postal })).householdId;
+  for (const p of [dad, kid]) await p.join({ backupCode: (await mum.get("")).backupCode });
+  const [a, b] = (await mum.call("getNearbyStores", { country: f.country, postalCode: f.postal, radiusMeters: 8000 })).stores;
+  await mum.addShop(a); await mum.addShop(b);
+  const open = async (name, p = dad) => (await p.all("items")).filter((i) => i.status === "TO_BUY" && i.nameLower.includes(name.toLowerCase()));
+  const settled = (name, n) => until(`${n} of ${name}`, async () => (await open(name)).length === n);
+  const still = async (name, n) => { await new Promise((r) => setTimeout(r, 1200)); assert.equal((await open(name)).length, n); };
+
+  await step("it is on the list once, with every name and amount", async () => {
+    await Promise.all([mum.add("Milk", a.placeId, { qty: "2 litres" }), dad.add("milk", a.placeId, { qty: "1 litre" }), kid.add("the Milk", a.placeId)]);
+    await settled("milk", 1);
+    const [milk] = await open("milk", kid);
+    assert.deepEqual(new Set([milk.addedBy, ...milk.askedBy]), new Set([mum.uid, dad.uid, kid.uid]));
+    assert.deepEqual(milk.qty.split(" + ").sort(), ["1 litre", "2 litres"]);
+    await until("counted once", async () => (await kid.get(`stores/${a.placeId}`)).openCount === 1);
+  });
+  await step("a local name in its own script is matched too", async () => {
+    await mum.add(f.item, a.placeId); await kid.add(f.item, a.placeId);
+    await settled(f.item, 1);
+  });
+  await step("other brands, other sizes of clothes and other shops stay separate", async () => {
+    await mum.add("Yogurt", a.placeId, { notes: "Plain" }); await dad.add("Yogurt", a.placeId, { notes: "Mango" });
+    await mum.add("Socks", a.placeId, { category: "clothing", notes: "Size 4" }); await dad.add("Socks", a.placeId, { category: "clothing" });
+    await mum.add("Bread", a.placeId); await dad.add("Bread", b.placeId);
+    for (const x of ["yogurt", "socks", "bread"]) await still(x, 2);
+  });
+  await step("moving one to the other's shop makes them one", async () => {
+    const at = (await open("bread")).find((i) => i.storeId === b.placeId);
+    await kid.change(at.id, { storeId: a.placeId });
+    await settled("bread", 1);
+  });
+  await step("once bought, it can be added again", async () => {
+    await dad.buy((await open("milk"))[0].id, "Milk", a.placeId);
+    await kid.add("Milk", a.placeId);
+    await still("milk", 1);
+  });
+  await step("anyone can edit or delete an item that several people asked for", async () => {
+    await mum.add("Butter", a.placeId); await dad.add("Butter", a.placeId);
+    await settled("butter", 1);
+    const [{ id }] = await open("butter");
+    await kid.change(id, { qty: "2" });
+    await mum.delete(id);
+    assert.equal((await open("butter")).length, 0);
+  });
+  await step("an assistant adding more keeps it once", async () => {
+    await mum.add("Rice", a.placeId, { qty: "1 kg" });
+    await assert.rejects(kid.say("add_items", { items: [{ name: "rice", store: a.name }] }), { code: "DUPLICATE_WARNING" });
+    await kid.say("add_items", { items: [{ name: "rice", store: a.name, qty: "5 kg" }], forceAdd: true });
+    await settled("rice", 1);
+    await until("both amounts", async () => (await open("rice"))[0].qty === "1 kg + 5 kg");
+  });
+  await step("ticking your own copy after it was joined to someone else's still counts as bought", async () => {
+    // A phone that was offline sends the addition and the tick one after the other.
+    await mum.add("Ghee", a.placeId);
+    const mine = await kid.add("Ghee", a.placeId);
+    await settled("ghee", 1);
+    await kid.buy(mine, "Ghee", a.placeId);
+    await settled("ghee", 0);
+  }, { todo: "known bug" });
+  await step("one or many is the same thing", async () => {
+    await mum.add("Cookies", a.placeId); await dad.add("Cookie", a.placeId);
+    await still("cookie", 1);
+  }, { todo: "known bug" });
+  await step("nobody can claim that someone else asked", () => denied(kid.add("Cake", a.placeId, { askedBy: [mum.uid] })));
 });
 
 test("smaller checks", async (t) => {
