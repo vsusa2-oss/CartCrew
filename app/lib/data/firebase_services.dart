@@ -226,6 +226,9 @@ class FirebaseApi implements Api {
   }
 
   @override
+  Future<void> findPictures(List<String> names) => _call('findPictures', {'names': names});
+
+  @override
   Future<void> disconnectAssistant(String id) => _call('disconnectAssistant', {'id': id});
 
   @override

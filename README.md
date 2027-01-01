@@ -10,6 +10,8 @@ Everyone in the home sees the same list, live. Say "butter chicken" and CartCrew
 
 - **Shared lists by store**, with what is already at home.
 - **Add by voice or typing.** Name a dish to get its ingredients, or an item to get likely stores nearby. CartCrew asks when it isn't sure what you meant.
+- **A picture for each item**, so the right thing is easy to spot.
+- **Delete** one item, several, or the whole list.
 - **Works offline** and catches up when the connection returns.
 - **Your choice of assistant.** Connect Gemini, Claude or ChatGPT and talk to your list from there. ChatGPT can change lists only on its business and education plans. Siri isn't available yet.
 - **Invite the family** with a link or a home code. Sign in with a phone number, Google or an email link.
@@ -39,6 +41,7 @@ CartCrew is a test version for now. Please read [Your information](#your-informa
 
 **What leaves CartCrew**
 - What you say or type to look up items goes to Gemini on Google Cloud, without your name, phone number or address.
+- Item names go to Gemini to find a generic picture. CartCrew's server then asks Wikipedia for the photo, so your phone never does.
 - Store searches send only a postal code, or a location rounded to about 1 km.
 - Your phone or browser turns speech into text. CartCrew receives only the text.
 

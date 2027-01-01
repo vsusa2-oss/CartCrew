@@ -8,9 +8,9 @@ type Point = { lat: number; lng: number };
 
 const TYPES = ["supermarket", "grocery_store", "warehouse_store", "pharmacy", "drugstore", "department_store", "hardware_store",
   "home_improvement_store", "clothing_store", "shoe_store", "electronics_store", "discount_store", "convenience_store", "asian_grocery_store"];
-const UA = { "User-Agent": "CartCrew/1.0" };
+export const UA = { "User-Agent": "CartCrew/1.0" };
 
-async function json(url: string, init: RequestInit = {}): Promise<any> {
+export async function json(url: string, init: RequestInit = {}): Promise<any> {
   const res = await fetch(url, { ...init, signal: AbortSignal.timeout(12_000) });
   if (!res.ok) throw new Error(`${new URL(url).host} answered ${res.status}`);
   return res.json();

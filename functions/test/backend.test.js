@@ -251,9 +251,48 @@ test("a dish becomes ingredients with likely stores, and bad answers are dropped
   } finally { globalThis.fetch = real; }
 });
 
+test("pictures are found once, kept with their credit, and misses are remembered", async () => {
+  const real = globalThis.fetch; let asks = 0, down = false;
+  google.token = async () => "test";
+  globalThis.fetch = async (url) => {
+    const u = new URL(url);
+    if (u.host === "en.wikipedia.org") {
+      assert.ok(!u.searchParams.get("titles").includes("|Evil|"));
+      return Response.json({ query: { redirects: [{ from: "Jean jacket", to: "Denim jacket" }], pages: [
+        { title: "Denim jacket", pageimage: "A b.jpg", thumbnail: { source: "https://upload.wikimedia.org/a.jpg" } }, { title: "Nope", missing: true }] } });
+    }
+    if (u.host === "upload.wikimedia.org") return down ? new Response("busy", { status: 429 }) : new Response(Buffer.from([1, 2, 3]), { headers: { "content-type": "image/jpeg" } });
+    asks++;
+    return Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify({ items: [{ number: 0, titles: ["Nope", "Jean jacket", "a|Evil|b"] }, { number: 1, titles: [] }] }) }] } }] });
+  };
+  const at = (n) => db.doc(`pictures/${stockId(n)}`).get();
+  try {
+    down = true;
+    await call("findPictures", "ana", A, { names: ["Denim Jacket"] });
+    assert.equal((await at("denim jacket")).exists, false);
+    down = false;
+    assert.deepEqual(await call("findPictures", "ana", A, { names: ["Denim Jacket", "asdf gh", "denim  jacket"] }), { found: 1 });
+    const d = await at("denim jacket");
+    assert.deepEqual([d.get("credit"), [...d.get("bytes")]], ["https://en.wikipedia.org/wiki/File:A%20b.jpg", [1, 2, 3]]);
+    assert.equal((await at("asdf gh")).get("bytes"), null);
+    await call("findPictures", "ana", A, { names: ["denim jacket", "asdf gh"] });
+    assert.equal(asks, 2);
+    await fails(call("findPictures", "ana", A, { names: "x" }), "invalid-argument");
+  } finally { globalThis.fetch = real; }
+});
+
+test("deleting an item tells the family who did it, once", async () => {
+  const hid = await home();
+  const ref = db.doc(`households/${hid}/items/d1`), logs = () => db.collection(`households/${hid}/activityLogs`).where("type", "==", "ITEM_DELETED").get();
+  await ref.set(item()); await ref.update({ updatedBy: "ana" }); await ref.delete();
+  await until(async () => !(await logs()).empty, "delete log");
+  const rows = (await logs()).docs;
+  assert.deepEqual([rows.length, rows[0].id, rows[0].get("actorUid"), rows[0].get("summary")], [1, "del_d1", "ana", `deleted ${item().name}`]);
+});
+
 test("notification text, quiet hours, distance, masking", () => {
   const l = (type, itemId, summary, actorName = "Ana") => ({ type, itemId, summary, actorName, actorUid: "ana" });
-  assert.deepEqual(summarize([l("ITEM_ADDED", "1", "added Milk"), l("ITEM_BOUGHT", "1", "bought Milk"), l("ITEM_BOUGHT", "2", "bought Rice"), l("ITEM_REOPENED", "2", "put Rice back"), l("MEMBER_JOINED", null, "joined the home")]), ["Ana bought Milk", "Ana joined the home"]);
+  assert.deepEqual(summarize([l("ITEM_ADDED", "1", "added Milk"), l("ITEM_BOUGHT", "1", "bought Milk"), l("ITEM_BOUGHT", "2", "bought Rice"), l("ITEM_REOPENED", "2", "put Rice back"), l("ITEM_ADDED", "3", "added Oops"), l("ITEM_DELETED", "3", "deleted Oops"), l("MEMBER_JOINED", null, "joined the home")]), ["Ana bought Milk", "Ana joined the home"]);
   const q = { start: "22:00", end: "07:00", tz: "America/Chicago" };
   assert.equal(inQuietHours(q, new Date("2027-01-01T05:00:00Z")), true); // 23:00
   assert.equal(inQuietHours(q, new Date("2027-01-01T18:00:00Z")), false); // 12:00

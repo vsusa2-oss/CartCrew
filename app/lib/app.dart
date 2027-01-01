@@ -24,6 +24,7 @@ class _CartCrewAppState extends State<CartCrewApp> {
   final _messenger = GlobalKey<ScaffoldMessengerState>();
   late final StreamSubscription<String> _messages;
   late String _place = _where;
+  late final AppLifecycleListener _hidden;
 
   String get _where => '${widget.state.uid}/${widget.state.profile?.householdId}';
 
@@ -38,12 +39,14 @@ class _CartCrewAppState extends State<CartCrewApp> {
   void initState() {
     super.initState();
     widget.state.addListener(_moved);
+    _hidden = AppLifecycleListener(onHide: widget.state.finishDeletes);
     _messages = widget.state.messages.listen((m) => _messenger.currentState?..hideCurrentSnackBar()..showSnackBar(SnackBar(content: Text(m))));
   }
 
   @override
   void dispose() {
     widget.state.removeListener(_moved);
+    _hidden.dispose();
     unawaited(_messages.cancel());
     super.dispose();
   }

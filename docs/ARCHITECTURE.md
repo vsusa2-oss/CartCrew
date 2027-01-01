@@ -33,6 +33,7 @@ flowchart TB
   end
 
   subgraph outside["Outside services"]
+    wiki["Wikipedia<br/>product photos"]
     osm["OpenStreetMap<br/>stores near a postal code"]
     twilio["Twilio<br/>invite texts, off until set up"]
     places["Google Places<br/>off until set up"]
@@ -58,6 +59,7 @@ flowchart TB
   push --> android
   calls --> ai
   calls --> osm
+  calls --> wiki
   gateway --> osm
   calls -.-> twilio
   calls -.-> places
@@ -78,6 +80,7 @@ Boxes marked "off until set up" are built but not in use.
 | Cloud Storage | Item, home and profile photos | `storage.rules` | For photos |
 | Callable functions | Anything a phone must not do alone: create homes, invite, join, change roles, delete accounts | `functions/src/households.ts` | Yes |
 | `planItems` | Turns a dish or spoken sentence into items, likely stores and a question when unclear | `functions/src/plan.ts` | For dishes and checks |
+| `findPictures` | Finds a generic photo for each product, such as a bowl of rice, and keeps a copy | `functions/src/pictures.ts` | For pictures |
 | `getNearbyStores` | Finds stores near a postal code or a rounded location | `functions/src/stores.ts` | For store search |
 | Assistant gateway | Lets Gemini, Claude and ChatGPT use the list after someone approves them | `functions/src/assistant/` | For assistants |
 | Background functions | Activity feed, item counts, batched notifications, expired invites | `functions/src/activity.ts`, `households.ts` | Yes |
@@ -95,6 +98,7 @@ Boxes marked "off until set up" are built but not in use.
 | Assistant | Gateway (`/mcp`, `/v1`) | HTTPS | OAuth access token, one hour, one home |
 | Functions | Firestore, Storage, Messaging, Gemini | Google's network | The functions' own service account, no key file |
 | Functions | OpenStreetMap | HTTPS | None. Only an area is sent |
+| Functions | Wikipedia | HTTPS | None. Only article titles are sent |
 | GitHub Actions | Google Cloud | HTTPS | Short-lived proof from GitHub, no stored key |
 
 ## 4. Data flows
@@ -168,6 +172,29 @@ sequenceDiagram
   B->>G: add_items with the access token
   G->>D: Checks token, connection, membership and limits, then adds
   G-->>B: "Added Milk"
+```
+
+### Showing a picture of an item
+
+```mermaid
+sequenceDiagram
+  participant A as App
+  participant D as Firestore
+  participant F as findPictures
+  participant G as Gemini on Google Cloud
+  participant W as Wikipedia
+  A->>D: Picture for "biryani"?
+  alt Someone needed it before
+    D-->>A: Picture, kept on the phone for offline use
+  else First time
+    A->>F: Item names
+    F->>G: Which articles show these?
+    G-->>F: Article titles
+    F->>W: Main photo of each article
+    W-->>F: Photos and credit links
+    F->>D: Saves a copy
+    A->>D: Reads the picture
+  end
 ```
 
 ### Two people buy the same thing
@@ -245,6 +272,8 @@ erDiagram
     string status
   }
 ```
+
+`pictures` holds the generic product photos. Any signed-in phone can open one, and only the server can add one.
 
 The server also keeps collections that no phone can open: `oauthTokens`, `oauthClients`, `joinCodes`, `rateLimits`, `idempotency`, `storeCache` and `notifyBatches`.
 

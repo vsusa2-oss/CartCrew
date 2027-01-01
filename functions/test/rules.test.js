@@ -39,6 +39,9 @@ after(() => env.cleanup());
 
 test("outsiders see and change nothing", async () => {
   for (const p of [P, `${P}/members/ana`, `${P}/items/i1`, `${P}/stores/any`, `${P}/invitations/v1`, "joinCodes/ABC234", "users/ana", "storeCache/US_78641_12000", "oauthTokens/x", "oauthClients/x", "rateLimits/x", "idempotency/x", "notifyBatches/h1"]) await assertFails(getDoc(doc(eve, p)));
+  await assertSucceeds(getDoc(doc(eve, "pictures/x")));
+  await assertFails(getDocs(collection(eve, "pictures")));
+  await assertFails(setDoc(doc(ana, "pictures/x"), { credit: "x" }));
   await assertFails(getDocs(collection(eve, `${P}/items`)));
   await assertFails(setDoc(doc(eve, `${P}/items/x`), newItem("eve")));
   await assertFails(setDoc(doc(eve, `${P}/members/eve`), { role: "ADMIN", displayName: "Eve" }));
@@ -79,8 +82,13 @@ test("items: valid shape, own attribution, legal transitions", async () => {
   await assertSucceeds(patch(ben, "ben", { status: "TO_BUY", storeId: "any" }));
   await assertSucceeds(patch(ben, "ben", { status: "NO_LONGER_NEEDED", dismissedBy: "ben" }));
   await assertSucceeds(patch(ben, "ben", { status: "TO_BUY" }));
-  await assertFails(deleteDoc(doc(ben, `${P}/items/i1`)));
+  await assertFails(deleteDoc(doc(ana, `${P}/items/i1`))); // ben changed it last
+  await assertFails(deleteDoc(doc(eve, `${P}/items/i1`)));
   await assertSucceeds(deleteDoc(doc(ben, `${P}/items/i2`)));
+  await assertSucceeds(buy(ana, "ana"));
+  await assertSucceeds(patch(ben, "ben", {})); // stamps it, whatever its status
+  await assertFails(deleteDoc(doc(ana, `${P}/items/i1`)));
+  await assertSucceeds(deleteDoc(doc(ben, `${P}/items/i1`)));
 });
 
 test("second BOUGHT never replaces the first, and is recorded", async () => {

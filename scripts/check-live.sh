@@ -12,7 +12,7 @@ expect 'sign-in library' '^200' "$(get -o /dev/null -w '%{http_code}' "$S/__/fir
 K=$(jq -r .apiKey <<<"$C") P=$(jq -r .projectId <<<"$C") A=https://identitytoolkit.googleapis.com/v1
 J=(-H 'Content-Type: application/json')
 expect 'Google sign-in is on' 'accounts.google.com' "$(get "${J[@]}" "$A/accounts:createAuthUri?key=$K" -d "{\"providerId\":\"google.com\",\"continueUri\":\"https://$P.firebaseapp.com/__/auth/handler\"}")"
-for f in createHousehold sendPhoneInvite acceptInvite getPendingInvites getNearbyStores planItems manageMember; do
+for f in createHousehold sendPhoneInvite acceptInvite getPendingInvites getNearbyStores planItems findPictures manageMember; do
   expect "server: $f" 'UNAUTHENTICATED' "$(get "${J[@]}" "https://us-central1-$P.cloudfunctions.net/$f" -d '{"data":{}}')"
 done
 expect 'assistant address' "\"issuer\":\"$S\"" "$(get "$S/.well-known/oauth-authorization-server")"

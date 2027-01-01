@@ -15,6 +15,16 @@ S=$(curl -sS "$I/accounts:signInWithPassword?key=$K" -H 'Content-Type: applicati
 echo "::add-mask::$S"
 curl -sS -m 70 "https://us-central1-$P.cloudfunctions.net/getNearbyStores" -H "Authorization: Bearer $S" -H 'Content-Type: application/json' -d '{"data":{"country":"US","postalCode":"78701","radiusMeters":12000}}' \
   | jq -r 'if .result then "Nearby stores found: \(.result.stores | length)" else "Nearby stores failed: \(.)" end'
+# Generic names only. The pictures go in the log so that a person can look at them.
+N=(Rice Biryani Shoes 'Denim jacket' Clothes Paneer 'Garam masala' Milk 'Toilet paper' Paracetamol 'AA batteries' 'Kala chana' Coriander Atta 'Dish soap' 'T-shirt')
+curl -sS -m 130 "https://us-central1-$P.cloudfunctions.net/findPictures" -H "Authorization: Bearer $S" -H 'Content-Type: application/json' \
+  -d "$(jq -cn '{data:{names:$ARGS.positional}}' --args "${N[@]}")" | jq -c '.result // .'
+echo '::group::Pictures'
+for n in "${N[@]}"; do
+  h=$(printf %s "${n,,}" | sha256sum | cut -c1-24)
+  curl -sS -H "Authorization: Bearer $S" "https://firestore.googleapis.com/v1/projects/$P/databases/(default)/documents/pictures/$h" | jq -r --arg n "$n" '"picture|\($n)|\(.fields.credit.stringValue)|\(.fields.bytes.bytesValue)"' || echo "picture|$n|missing|"
+done
+echo '::endgroup::'
 for try in 1 2 3; do
   R=$(curl -sS -m 70 "https://us-central1-$P.cloudfunctions.net/planItems" -H "Authorization: Bearer $S" -H 'Content-Type: application/json' -d '{"data":{"text":"purchase butter chicken and get a denim jacket"}}')
   if jq -e '.result.items | length > 4' <<<"$R" >/dev/null 2>&1; then jq -r '.result.items[] | [.name, .qty, .dish, .category] | map(. // "-") | join(" | ")' <<<"$R"

@@ -3,10 +3,12 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../data/app_state.dart';
 import '../data/models.dart';
+import 'delete.dart';
+import 'item_picture.dart';
 import 'quick_add.dart';
 import 'widgets.dart';
 
-/// One item with its one-tap actions. Open items show Bought, Not here, Edit and Skip.
+/// One item with its one-tap actions. Open items show Bought, Not here, Edit and Delete.
 class ItemCard extends StatelessWidget {
   const ItemCard(this.item, {super.key, this.showStore = false});
   final Item item;
@@ -27,8 +29,7 @@ class ItemCard extends StatelessWidget {
         padding: const EdgeInsets.fromLTRB(14, 12, 14, 8),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Row(crossAxisAlignment: CrossAxisAlignment.start, spacing: 12, children: [
-            if (item.photoUrl != null)
-              ClipRRect(borderRadius: BorderRadius.circular(8), child: Image.network(item.photoUrl!, width: 48, height: 48, fit: BoxFit.cover, errorBuilder: (_, _, _) => const Icon(Icons.image_not_supported_outlined), semanticLabel: 'Photo of ${item.name}')),
+            ItemPicture(item.name, item.category, photoUrl: item.photoUrl),
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 2, children: [
                 Text(item.name, style: theme.textTheme.titleMedium?.copyWith(decoration: item.status == ItemStatus.bought ? TextDecoration.lineThrough : null)),
@@ -54,13 +55,14 @@ class ItemCard extends StatelessWidget {
                 ),
                 _Small(Icons.remove_shopping_cart_outlined, 'Not here', item.name, () => showUndo(context, '${item.name} marked unavailable', lists.notHere(item))),
                 _Small(Icons.edit_outlined, 'Edit', item.name, () => openItemSheet(context, item: item)),
-                _Small(Icons.close, 'Skip', item.name, () => showUndo(context, 'Skipped ${item.name}', lists.skip(item))),
+                _Small(Icons.delete_outline, 'Delete', item.name, () => deleteWithUndo(context, [item])),
               ]),
               ItemStatus.notAvailable => Row(spacing: 8, children: [
                 Expanded(child: FilledButton.tonal(onPressed: () => _move(context), child: const Text('Move to another store'))),
                 OutlinedButton(onPressed: () => showUndo(context, '${item.name} is back on the list', lists.backToList(item)), child: const Text('Try again')),
+                _Delete(item),
               ]),
-              _ => const SizedBox.shrink(),
+              _ => Align(alignment: Alignment.centerRight, child: _Delete(item)),
             },
         ]),
       ),
@@ -73,6 +75,13 @@ class ItemCard extends StatelessWidget {
     if (id == null || !context.mounted) return;
     showUndo(context, 'Moved ${item.name} to ${app.storeName(id)}', app.lists!.backToList(item, storeId: id));
   }
+}
+
+class _Delete extends StatelessWidget {
+  const _Delete(this.item);
+  final Item item;
+  @override
+  Widget build(BuildContext context) => IconButton(tooltip: 'Delete ${item.name}', icon: const Icon(Icons.delete_outline), onPressed: () => deleteWithUndo(context, [item]));
 }
 
 class _Small extends StatelessWidget {

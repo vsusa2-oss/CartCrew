@@ -48,6 +48,7 @@ The app itself is never trusted. Someone who changes the app, or skips it, meets
 | Voice | CartCrew receives only text. The phone's or browser's own speech service handles the sound | Not stored | Not stored |
 | What you say or type to look up a dish | Sent to Gemini in CartCrew's own Google Cloud project, with country, store names and distances. No name, phone or address is added | Not saved by CartCrew. Google handles it under its Cloud terms | Not saved by CartCrew |
 | Phone number and network address, for limits | Nobody | Only as a hash, to count attempts | About a day after the limit ends |
+| Item names, for pictures | Sent to Gemini in CartCrew's own Google Cloud project, without a name, phone or home. Wikipedia is then asked only for the article titles Gemini suggests, by the server and never by your phone | The picture is kept under a hash, and shared by all homes | Kept |
 | Passwords | There are none | | |
 
 **Encryption.** All traffic uses HTTPS. Google encrypts everything in Firestore, Storage, Secret Manager and backups on disk, with keys it manages and rotates. This is encryption at rest, not end-to-end encryption: the owner of the Google project can open the data in the console.
@@ -59,7 +60,7 @@ The app itself is never trusted. Someone who changes the app, or skips it, meets
 | **Android app** | Lost phone, copied data, fake app | Data sits in the app's private storage, which Android encrypts on current phones. Android backup is off. Signing out clears the saved lists. The APK is signed with a key that exists only in Secret Manager |
 | **Web app** | Being loaded inside another site, leaking links | Can't be framed by other sites. Microphone, location and camera are limited to CartCrew itself. Invite links aren't passed to other sites or search engines. The browser keeps an offline copy of your lists until you sign out, so sign out on a shared computer |
 | **Authentication** | Code guessing, text message fraud | Five wrong codes lock the number in the app. The server allows 5 texts per number and 30 per network each hour, and only US, UK and Indian numbers |
-| **Firestore** | Reading another home's list, changing roles, false credit | Every read and write passes the security rules. Only members see a home. Roles, home codes, invites, tokens and the activity feed can't be written by any phone. Sizes and values are checked |
+| **Firestore** | Reading another home's list, changing roles, false credit | Every read and write passes the security rules. Only members see a home. Roles, home codes, invites, tokens and the activity feed can't be written by any phone. Any member can delete an item, and the feed records who did. Sizes and values are checked |
 | **Storage** | Large or harmful files | Only JPEG, PNG and WebP up to 5 MB, and only into your own folder |
 | **Invites and home codes** | Guessing or reusing a code | Invite links are random, stored as hashes, work once, expire, and only for the invited number. Home codes have about 887 million combinations and 10 tries an hour per account. **Removing someone changes the home code** |
 | **Callable functions** | Calls without permission, overuse | Identity, membership and role are checked inside one transaction. Inputs are validated. Costly calls have hourly limits |

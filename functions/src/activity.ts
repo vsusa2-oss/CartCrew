@@ -39,14 +39,23 @@ export const onItemWritten = onDocumentWritten({ document: "households/{hid}/ite
       if (store.exists) tx.update(ref, { openCount: open.data().count });
     });
   }
-  if (!after) return;
+  const now = after ?? before!; // a deleted item was stamped by whoever deleted it just before
 
   await db.runTransaction(async (tx) => {
     const [home, member, store] = await Promise.all([
-      tx.get(household(hid)), tx.get(household(hid).collection("members").doc(after.updatedBy)),
-      tx.get(household(hid).collection("stores").doc(after.storeId)),
+      tx.get(household(hid)), tx.get(household(hid).collection("members").doc(now.updatedBy)),
+      tx.get(household(hid).collection("stores").doc(now.storeId)),
     ]);
     if (!home.exists) return;
+    if (!after) {
+      // The assistants' delete writes this same row itself.
+      const id = `del_${iid}`;
+      if ((await tx.get(household(hid).collection("activityLogs").doc(id))).exists) return;
+      return addLog(tx, hid, id, {
+        type: "ITEM_DELETED", summary: `deleted ${now.name}`, actorUid: now.updatedBy, actorName: member.get("displayName") ?? "Former member",
+        itemId: iid, storeId: now.storeId, source: now.source ?? "app", plan: home.get("plan"),
+      });
+    }
     const at = after.storeId === "any" ? "" : ` at ${store.get("name") ?? "a store"}`;
     const [type, summary] =
       !moved ? ["ITEM_EDITED", `updated ${after.name}${after.qty ? ` (${after.qty})` : ""}`]
@@ -148,13 +157,13 @@ export function inQuietHours(q: { start?: string; end?: string; tz?: string } | 
 
 const VIA: Record<string, string> = { gemini: "Gemini", chatgpt: "ChatGPT", claude: "Claude", siri: "Siri" };
 type LogRow = { source?: string; type: string; actorUid: string; actorName: string; summary: string; itemId: string | null };
-/** One line per item, in its latest state. An item that was ticked and undone within the window is left out. */
+/** One line per item, in its latest state. An item that was ticked and undone, or added and deleted, within the window is left out. */
 export function summarize(logs: LogRow[]): string[] {
   const byItem = new Map<string, LogRow[]>();
   logs.forEach((l, i) => byItem.set(l.itemId ?? `_${i}`, [...(byItem.get(l.itemId ?? `_${i}`) ?? []), l]));
   return [...byItem.values()].flatMap((rows) => {
     const last = rows.at(-1)!;
-    return last.type === "ITEM_REOPENED" && rows.length > 1 ? [] : [`${last.actorName} ${last.summary}${VIA[last.source ?? ""] ? ` via ${VIA[last.source!]}` : ""}`];
+    return (last.type === "ITEM_REOPENED" && rows.length > 1) || (last.type === "ITEM_DELETED" && rows[0].type === "ITEM_ADDED") ? [] : [`${last.actorName} ${last.summary}${VIA[last.source ?? ""] ? ` via ${VIA[last.source!]}` : ""}`];
   });
 }
 

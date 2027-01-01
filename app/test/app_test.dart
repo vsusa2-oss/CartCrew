@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:cartcrew/app.dart';
 import 'package:cartcrew/data/app_state.dart';
 import 'package:cartcrew/data/demo.dart';
@@ -6,6 +8,7 @@ import 'package:cartcrew/data/models.dart';
 import 'package:cartcrew/data/parse_items.dart';
 import 'package:cartcrew/ui/phone_field.dart';
 import 'package:cartcrew/ui/sign_in.dart';
+import 'package:cloud_firestore/cloud_firestore.dart' show Blob;
 import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -185,11 +188,45 @@ void main() {
   testWidgets('the undo bar closes by itself', (t) async {
     await open(t);
     await tap(t, find.textContaining('H-E-B ·'));
-    await tap(t, find.text('Skip'));
+    await tap(t, find.text('Not here'));
     expect(find.text('Undo'), findsOneWidget);
     await t.pump(const Duration(seconds: 6));
     await t.pumpAndSettle();
     expect(find.text('Undo'), findsNothing);
+  });
+
+  testWidgets('delete one with undo, then several at once', (t) async {
+    await open(t);
+    Future<int> left() async => (await db.collection('households/sample/items').get()).docs.length;
+    final before = await left();
+    await tap(t, find.textContaining('H-E-B ·'));
+    await tap(t, find.text('Delete'));
+    expect(app.items.any((i) => i.name == 'Milk'), isFalse);
+    await tap(t, find.text('Undo'));
+    await t.pump(const Duration(seconds: 7));
+    expect(named('Milk').status, ItemStatus.toBuy);
+    await tap(t, find.byType(PopupMenuButton<void>));
+    await tap(t, find.text('Choose what to delete'));
+    await tap(t, find.textContaining('Select all'));
+    await tap(t, find.text('Delete 2 items'));
+    await tap(t, find.text('Delete'));
+    expect(await left(), before);
+    await t.pump(const Duration(seconds: 7));
+    await t.pumpAndSettle();
+    expect(await left(), before - 2);
+    expect(app.items.any((i) => i.name == 'Milk' || i.name == 'Tomatoes'), isFalse);
+  });
+
+  testWidgets('a generic picture shows for an item, and an icon until then', (t) async {
+    await open(t);
+    await tap(t, find.textContaining('H-E-B ·'));
+    expect(find.byIcon(Icons.local_grocery_store_outlined), findsWidgets);
+    final dot = base64Decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==');
+    await db.doc('pictures/${stockIdFor('Rye bread')}').set({'bytes': Blob(dot), 'credit': 'https://en.wikipedia.org/wiki/File:X.jpg'});
+    app.lists!.add(name: 'Rye bread', storeId: 'heb', category: Category.groceries);
+    await t.pumpAndSettle();
+    await tap(t, find.bySemanticsLabel('Picture of Rye bread'));
+    expect(find.text('Photo credit'), findsOneWidget);
   });
 
   testWidgets('not here, then move to another store', (t) async {

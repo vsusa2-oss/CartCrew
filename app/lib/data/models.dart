@@ -65,7 +65,16 @@ String stockIdFor(String name) => sha256.convert(utf8.encode(normalize(name))).t
 
 DateTime? _time(Object? v) => v is Timestamp ? v.toDate() : null;
 
-class Item {
+/// Something with a name that a person can look at or delete: a list item or a Home Stock row.
+abstract interface class Entry {
+  String get id;
+  String get name;
+  String get storeId;
+  Category get category;
+  String? get photoUrl;
+}
+
+class Item implements Entry {
   Item.fromDoc(Doc d) : this._(d.id, d.data()!, d.metadata.hasPendingWrites);
   Item._(this.id, Json d, this.pending)
     : name = d['name'] as String? ?? '',
@@ -83,10 +92,15 @@ class Item {
       updatedAt = _time(d['updatedAt']) ?? DateTime.now(),
       tappedBy = [...?(d['alsoTappedBy'] as List?)?.cast<String>()];
 
-  final String id, name, storeId, addedBy;
+  @override
+  final String id, name, storeId;
+  @override
   final Category category;
+  @override
+  final String? photoUrl;
+  final String addedBy;
   final ItemStatus status;
-  final String? qty, notes, photoUrl, linkUrl, boughtBy;
+  final String? qty, notes, linkUrl, boughtBy;
   final DateTime? boughtAt;
   final DateTime updatedAt;
   final List<String> tappedBy;
@@ -165,7 +179,7 @@ class PlannedItem {
   final List<LikelyStore> stores;
 }
 
-class StockEntry {
+class StockEntry implements Entry {
   StockEntry.fromDoc(Doc d)
     : id = d.id,
       raw = d.data()!,
@@ -175,10 +189,18 @@ class StockEntry {
       lastBoughtBy = d.data()!['lastBoughtBy'] as String? ?? '',
       lastBoughtAt = _time(d.data()!['lastBoughtAt']) ?? DateTime.now(),
       inStock = d.data()!['inStock'] as bool? ?? false;
-  final String id, name, preferredStoreId, lastBoughtBy;
+  @override
+  final String id, name;
+  @override
   final Category category;
+  final String preferredStoreId, lastBoughtBy;
   final DateTime lastBoughtAt;
   final bool inStock;
+
+  @override
+  String get storeId => preferredStoreId;
+  @override
+  String? get photoUrl => null;
 
   /// The stored fields, so Undo can put the row back exactly.
   final Json raw;

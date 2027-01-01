@@ -27,6 +27,9 @@ service cloud.firestore {
 
     // Everything not named here, such as tokens, codes, limits and the store cache, is closed to every client.
 
+    // Generic product pictures, shared by every home and named by a hash. Only Cloud Functions add them.
+    match /pictures/{pid} { allow get: if isSignedIn(); allow list, write: if false; }
+
     match /households/{hid} {
       allow read: if isMember(hid);
       // plan, backupCode and invite counters are server-only.
@@ -96,8 +99,8 @@ service cloud.firestore {
         allow update: if isMember(hid) && (ownTapOnly()
           || (validItem(request.resource.data) && !changed().hasAny(['addedBy', 'alsoTappedBy'])
               && validTransition(resource.data, request.resource.data)));
-        // Undo of an add only.
-        allow delete: if isMember(hid) && resource.data.addedBy == uid() && resource.data.status == 'TO_BUY';
+        // Whoever deletes an item stamps it first, so the activity feed can say who did it.
+        allow delete: if isMember(hid) && resource.data.updatedBy == uid();
       }
 
       match /homeStock/{stkId} {

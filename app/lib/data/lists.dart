@@ -69,7 +69,13 @@ class Lists {
   }
 
   Undo notHere(Item item) => _setStatus(item, ItemStatus.notAvailable);
-  Undo skip(Item item) => _setStatus(item, ItemStatus.noLongerNeeded, {'dismissedBy': uid});
+  /// Rules let only the last person who changed an item delete it, which is how the activity feed knows who did.
+  void delete(Entry e) {
+    if (e is StockEntry) return _send(_stock(e.id).delete(), "Couldn't delete ${e.name}.");
+    unawaited(_item(e.id).update(_stamp).catchError((Object _) {}));
+    _send(_item(e.id).delete(), "Couldn't delete ${e.name}.");
+  }
+
   Undo backToList(Item item, {String? storeId}) => _setStatus(item, ItemStatus.toBuy, {'storeId': ?storeId});
 
   /// Sends only the fields that changed, so an offline note never overwrites someone else's status change.

@@ -30,19 +30,19 @@ const Answer = z.object({ question: words(200), items: z.array(z.object({
   name: words(120), qty: words(40), notes: words(300), dish: words(60), newStore: words(80), category: z.enum(CATEGORIES).catch("other"), stores: z.array(z.number()).catch([]),
 })) });
 
-async function ask(country: string, stores: string[], said: string) {
+export async function gemini(rules: string, input: object, schema: object): Promise<unknown> {
   const url = `https://aiplatform.googleapis.com/v1/projects/${process.env.GCLOUD_PROJECT}/locations/global/publishers/google/models/${MODEL}:generateContent`;
   const res = await fetch(url, {
     method: "POST", signal: AbortSignal.timeout(15_000), headers: { Authorization: `Bearer ${await google.token()}`, "Content-Type": "application/json" },
     body: JSON.stringify({
-      systemInstruction: { parts: [{ text: RULES }] },
-      contents: [{ role: "user", parts: [{ text: JSON.stringify({ country, stores, said }) }] }],
-      generationConfig: { responseMimeType: "application/json", responseSchema: SCHEMA, temperature: 0.2, maxOutputTokens: 8000 },
+      systemInstruction: { parts: [{ text: rules }] },
+      contents: [{ role: "user", parts: [{ text: JSON.stringify(input) }] }],
+      generationConfig: { responseMimeType: "application/json", responseSchema: schema, temperature: 0.2, maxOutputTokens: 8000 },
     }),
   });
   if (!res.ok) throw new Error(`Gemini answered ${res.status}: ${(await res.text()).slice(0, 300)}`);
   const parts = ((await res.json()) as any).candidates?.[0]?.content?.parts ?? [];
-  return Answer.parse(JSON.parse(parts.filter((p: any) => !p.thought).map((p: any) => p.text ?? "").join("")));
+  return JSON.parse(parts.filter((p: any) => !p.thought).map((p: any) => p.text ?? "").join(""));
 }
 
 /** Turns "butter chicken and a denim jacket" into things to buy, each with stores likely to sell it. Changes nothing: the person confirms first. */
@@ -65,7 +65,7 @@ export const planItems = onCall({ secrets: [PLACES_API_KEY], timeoutSeconds: 60 
   const label = (s: (typeof stores)[number], i: number) => `${i}: ${s.name} (${s.category}${s.distanceMeters == null ? "" : `, ${(s.distanceMeters / 1000).toFixed(1)} km`}${"id" in s ? ", ours" : ""})`;
   let found;
   try {
-    found = await ask(country, stores.map(label), said);
+    found = Answer.parse(await gemini(RULES, { country, stores: stores.map(label), said }, SCHEMA));
   } catch (e) {
     logger.error("Item lookup failed", { error: String(e) });
     throw new HttpsError("unavailable", "We couldn't look up ingredients and stores just now.");

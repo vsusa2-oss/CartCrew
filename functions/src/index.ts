@@ -5,5 +5,6 @@ export {
 export { dispatchNotifications, onItemWritten, sendNotificationBatch, transitionItemStatus } from "./activity.js";
 export { getNearbyStores } from "./stores.js";
 export { planItems } from "./plan.js";
+export { findPictures } from "./pictures.js";
 export { assistantGateway, assistantTool } from "./assistant/gateway.js";
 export { disconnectAssistant } from "./assistant/oauth.js";

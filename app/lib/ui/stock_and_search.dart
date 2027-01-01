@@ -4,6 +4,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../data/app_state.dart';
 import '../data/models.dart';
+import 'delete.dart';
+import 'item_picture.dart';
 import 'quick_add.dart';
 import 'stores_tab.dart';
 import 'widgets.dart';
@@ -19,7 +21,11 @@ class StockTab extends StatelessWidget {
       const ConnectionNotice(),
       if (app.loading) const Skeleton(rows: 5)
       else if (stock.isEmpty) const EmptyState(icon: Icons.kitchen_outlined, title: 'Items checked off as Bought appear here automatically')
-      else
+      else ...[
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 8),
+          child: Align(alignment: Alignment.centerRight, child: TextButton.icon(onPressed: () => openDeleteScreen(context, (a) => a.stock.where((s) => s.inStock).toList()), icon: const Icon(Icons.delete_sweep_outlined), label: const Text('Choose what to delete'))),
+        ),
         for (final c in Category.values)
           if (stock.where((s) => s.category == c).toList() case final rows when rows.isNotEmpty)
             ExpansionTile(
@@ -28,6 +34,7 @@ class StockTab extends StatelessWidget {
               childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
               children: [for (final s in rows) Padding(padding: const EdgeInsets.only(bottom: 8), child: _StockCard(s))],
             ),
+      ],
     ]);
   }
 }
@@ -47,7 +54,8 @@ class _StockCard extends StatelessWidget {
     return Card(
       child: Padding(
         padding: const EdgeInsets.fromLTRB(14, 8, 8, 8),
-        child: Row(children: [
+        child: Row(spacing: 12, children: [
+          ItemPicture(s.name, s.category),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(s.name, style: theme.textTheme.titleMedium),
@@ -97,9 +105,10 @@ class _SearchScreenState extends State<SearchScreen> {
     final archived = items.where((i) => (i.status == ItemStatus.bought || i.status == ItemStatus.noLongerNeeded) && seen.add(i.nameLower));
     final none = open.isEmpty && stock.isEmpty && archived.isEmpty;
 
-    Widget row({required String name, required String storeId, required Widget status, required String who, required String action, required VoidCallback onAction}) => ListTile(
-      title: Text(name, style: Theme.of(context).textTheme.titleMedium),
-      subtitle: Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 2, children: [Text('${app.storeName(storeId)} · $who'), status]),
+    Widget row({required Entry of, required Widget status, required String who, required String action, required VoidCallback onAction}) => ListTile(
+      leading: ItemPicture(of.name, of.category, photoUrl: of.photoUrl, size: 48),
+      title: Text(of.name, style: Theme.of(context).textTheme.titleMedium),
+      subtitle: Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 2, children: [Text('${app.storeName(of.storeId)} · $who'), status]),
       trailing: TextButton(onPressed: onAction, child: Text(action)),
     );
     void addAgain(Item i) => showUndo(context, '${i.name} is back on the list', app.lists!.add(name: i.name, storeId: i.storeId, category: i.category, qty: i.qty, notes: i.notes));
@@ -125,13 +134,13 @@ class _SearchScreenState extends State<SearchScreen> {
           EmptyState(icon: Icons.search_off, title: 'No matches', action: "Quick-Add '${tidy(_text.text)}'", onAction: () => openItemSheet(context, name: tidy(_text.text))),
         for (final i in open)
           row(
-            name: i.name, storeId: i.storeId, status: StatusPill(i.status), who: app.nameOf(i.addedBy), action: 'Jump to store',
+            of: i, status: StatusPill(i.status), who: app.nameOf(i.addedBy), action: 'Jump to store',
             onAction: () => Navigator.pushReplacement(context, MaterialPageRoute<void>(builder: (_) => ShopScreen(storeId: i.storeId))),
           ),
         for (final s in stock)
-          row(name: s.name, storeId: s.preferredStoreId, status: const StatusPill(ItemStatus.bought, label: 'In stock'), who: app.nameOf(s.lastBoughtBy), action: 'Restock', onAction: () => _restock(context, s)),
+          row(of: s, status: const StatusPill(ItemStatus.bought, label: 'In stock'), who: app.nameOf(s.lastBoughtBy), action: 'Restock', onAction: () => _restock(context, s)),
         for (final i in archived)
-          row(name: i.name, storeId: i.storeId, status: StatusPill(i.status), who: app.nameOf(i.boughtBy ?? i.addedBy), action: 'Restock', onAction: () => addAgain(i)),
+          row(of: i, status: StatusPill(i.status), who: app.nameOf(i.boughtBy ?? i.addedBy), action: 'Restock', onAction: () => addAgain(i)),
       ]),
     );
   }

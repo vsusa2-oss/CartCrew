@@ -4,6 +4,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../data/app_state.dart';
 import '../data/models.dart';
 import 'assistants.dart';
+import 'delete.dart';
 import 'item_card.dart';
 import 'quick_add.dart';
 import 'theme.dart';
@@ -140,7 +141,7 @@ class StatusListScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final items = pick(AppState.of(context)).toList();
     return Scaffold(
-      appBar: AppBar(title: Text(title)),
+      appBar: AppBar(title: Text(title), actions: [if (items.isNotEmpty) IconButton(tooltip: 'Choose what to delete', icon: const Icon(Icons.delete_sweep_outlined), onPressed: () => openDeleteScreen(context, (a) => pick(a).toList()))]),
       body: items.isEmpty
           ? Center(child: EmptyState(icon: Icons.inbox_outlined, title: empty))
           : ListView.separated(
@@ -169,12 +170,14 @@ class _ShopScreenState extends State<ShopScreen> {
     if (mounted) showUndo(context, 'Trip reset', () => [for (final u in undo) u()]);
   }
 
+  List<Item> _all(AppState app) => app.items.where((i) => i.storeId == widget.storeId && (i.status != ItemStatus.bought || DateUtils.isSameDay(i.boughtAt, DateTime.now()))).toList();
+  List<Item> _shown(AppState app) => _all(app).where((i) => _filter == null || i.status == _filter).toList();
+
   @override
   Widget build(BuildContext context) {
     final app = AppState.of(context);
     final store = app.store(widget.storeId);
-    final all = app.items.where((i) => i.storeId == widget.storeId && (i.status != ItemStatus.bought || DateUtils.isSameDay(i.boughtAt, DateTime.now()))).toList();
-    final shown = _filter == null ? all : all.where((i) => i.status == _filter).toList();
+    final all = _all(app), shown = _shown(app);
     final unavailable = all.where((i) => i.status == ItemStatus.notAvailable).toList();
     final pending = all.where((i) => i.pending).length;
     final name = app.storeName(widget.storeId);
@@ -192,6 +195,7 @@ class _ShopScreenState extends State<ShopScreen> {
           if (store != null && store.id != anyStoreId)
             IconButton(tooltip: 'Directions to $name', icon: const Icon(Icons.directions_outlined), onPressed: () => launchUrl(store.mapsUri, mode: LaunchMode.externalApplication)),
           PopupMenuButton<void>(itemBuilder: (_) => [
+            PopupMenuItem(enabled: shown.isNotEmpty, onTap: () => openDeleteScreen(context, _shown), child: const Text('Choose what to delete')),
             PopupMenuItem(enabled: unavailable.isNotEmpty, onTap: () => _reset(unavailable), child: const Text('Reset trip')),
           ]),
         ],

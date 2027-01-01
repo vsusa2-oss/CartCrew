@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:material_ui/material_ui.dart';
@@ -13,6 +14,7 @@ class AppState extends ChangeNotifier {
   AppState({required this.auth, required this.api, required this.device, required this.prefs, required this.firestore, this.clearCache, this.openSample}) {
     _app.add(auth.changes.listen(_onAccount));
     _app.add(device.online.listen((v) {
+      if (v && !online) _pictures.removeWhere((_, p) => p == null);
       online = v;
       notifyListeners();
     }));
@@ -55,7 +57,7 @@ class AppState extends ChangeNotifier {
   List<Member> members = const [];
   List<Store> stores = const [];
   List<Item> _open = const [], _history = const [];
-  List<StockEntry> stock = const [];
+  List<StockEntry> _stock = const [];
   List<Activity> activity = const [];
   List<Invite> invites = const [];
   List<ConnectedApp> connectedApps = const [];
@@ -71,7 +73,87 @@ class AppState extends ChangeNotifier {
   bool get isAdmin => me?.isAdmin ?? false;
   Country get country => household?.country ?? Country.us;
 
-  List<Item> get items => [..._open, ..._history];
+  List<Item> get items => [..._open, ..._history].where((i) => !_deleting.contains(i.id)).toList();
+  List<StockEntry> get stock => _stock.where((s) => !_deleting.contains(s.id)).toList();
+
+  /// Hidden now, and deleted for everyone once the Undo bar is gone. Closing the app before that deletes them at once.
+  final _deleting = <String>{};
+  final _deletes = <Timer, List<Entry>>{};
+  Undo deleteSoon(Iterable<String> ids) {
+    final gone = <Entry>[...items, ...stock].where((e) => ids.contains(e.id)).toList();
+    _deleting.addAll(ids);
+    late final Timer timer;
+    timer = Timer(const Duration(seconds: 6), () => _delete(timer));
+    _deletes[timer] = gone;
+    notifyListeners();
+    return () {
+      if (_deletes.remove(timer) == null) return;
+      timer.cancel();
+      _deleting.removeAll(gone.map((e) => e.id));
+      notifyListeners();
+    };
+  }
+
+  void _delete(Timer timer) {
+    timer.cancel();
+    for (final e in _deletes.remove(timer) ?? const <Entry>[]) {
+      lists?.delete(e);
+      _deleting.remove(e.id); // so a refused delete shows again
+    }
+  }
+
+  void finishDeletes() => [..._deletes.keys].forEach(_delete);
+
+  /// Generic product pictures, by stockId. Null means none yet, or still looking.
+  final _pictures = <String, ({Uint8List bytes, String credit})?>{};
+  final _unseen = <String>{};
+  ({Uint8List bytes, String credit})? picture(String name) {
+    final id = stockIdFor(name);
+    if (!_pictures.containsKey(id)) {
+      _pictures[id] = null;
+      if (_unseen.isEmpty) scheduleMicrotask(_loadPictures);
+      _unseen.add(name);
+    }
+    return _pictures[id];
+  }
+
+  Future<void> _loadPictures() async {
+    final names = [..._unseen];
+    _unseen.clear();
+    // Returns the names that nobody has looked up yet.
+    Future<List<String>> read(List<String> names, List<Source> from) async {
+      final missing = <String>[];
+      await Future.wait(names.map((name) async {
+        final id = stockIdFor(name);
+        for (final source in from) {
+          try {
+            final d = await firestore().doc('pictures/$id').get(GetOptions(source: source));
+            if (!d.exists) continue;
+            final bytes = d.data()!['bytes'];
+            if (bytes is Blob) _pictures[id] = (bytes: bytes.bytes, credit: d.data()!['credit'] as String);
+            return;
+          } catch (_) {
+            // Not on this phone yet, or offline.
+          }
+        }
+        missing.add(name);
+      }));
+      notifyListeners();
+      return missing;
+    }
+
+    final missing = await read(names, [Source.cache, Source.server]);
+    if (!online) return;
+    for (var i = 0; i < missing.length; i += 40) {
+      final some = missing.skip(i).take(40).toList();
+      try {
+        await api.findPictures(some);
+        await read(some, [Source.server]);
+      } catch (_) {
+        // Pictures are a help. The icon stays until the next try.
+      }
+    }
+  }
   Iterable<Item> withStatus(ItemStatus s) => items.where((i) => i.status == s);
   Iterable<Item> get boughtToday {
     final now = DateTime.now();
@@ -89,7 +171,7 @@ class AppState extends ChangeNotifier {
       : members.where((m) => m.uid == uid).firstOrNull?.name ?? 'Former member';
 
   /// Stores with something to buy, nearest first, then stores without a distance by name.
-  List<Store> get activeStores => byDistance(stores.where((s) => _open.any((i) => i.storeId == s.id && i.status == ItemStatus.toBuy)));
+  List<Store> get activeStores => byDistance(stores.where((s) => _open.any((i) => i.storeId == s.id && i.status == ItemStatus.toBuy && !_deleting.contains(i.id))));
   static List<Store> byDistance(Iterable<Store> s) => [...s]
     ..sort((a, b) {
       final d = (a.distanceMeters ?? 1 << 40).compareTo(b.distanceMeters ?? 1 << 40);
@@ -206,7 +288,7 @@ class AppState extends ChangeNotifier {
     // shortcut: search and history cover the last 300 finished items, add server search when homes outgrow that.
     watch('history', items.where('status', whereIn: [ItemStatus.bought.code, ItemStatus.noLongerNeeded.code]).orderBy('updatedAt', descending: true).limit(300),
         (d) => _history = d.map(Item.fromDoc).toList());
-    watch('stock', home.collection('homeStock'), (d) => stock = d.map(StockEntry.fromDoc).toList()..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase())));
+    watch('stock', home.collection('homeStock'), (d) => _stock = d.map(StockEntry.fromDoc).toList()..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase())));
     _homeSubs.add(home.collection('activityLogs').orderBy('createdAt', descending: true).limit(50).snapshots().listen((s) {
       activity = s.docs.map(Activity.fromDoc).toList();
       notifyListeners();
@@ -242,6 +324,8 @@ class AppState extends ChangeNotifier {
   }
 
   void _clearHome() {
+    finishDeletes();
+    _deleting.clear();
     for (final s in _homeSubs) {
       unawaited(s.cancel());
     }
@@ -252,7 +336,7 @@ class AppState extends ChangeNotifier {
     members = const [];
     stores = const [];
     _open = _history = const [];
-    stock = const [];
+    _stock = const [];
     activity = const [];
     invites = const [];
   }

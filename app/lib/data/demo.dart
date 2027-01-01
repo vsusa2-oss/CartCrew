@@ -186,6 +186,9 @@ class DemoApi implements Api {
   }
 
   @override
+  Future<void> findPictures(List<String> names) async {}
+
+  @override
   Future<void> disconnectAssistant(String id) => db.doc('users/$_uid/connectedApps/$id').update({'status': 'REVOKED'});
 
   @override
