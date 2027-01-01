@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# Asks the published planItems for a real dish, as a throwaway account that is deleted again. Needs PROJECT and a signed-in gcloud.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+. scripts/api.sh
+I=https://identitytoolkit.googleapis.com/v1
+K=$(curl -fsS "https://$P.web.app/__/firebase/init.json" | jq -r .apiKey)
+W=$(openssl rand -hex 16); echo "::add-mask::$W"
+U=$(api POST "$I/projects/$P/accounts" "{\"email\":\"check-$RANDOM$RANDOM@example.com\",\"password\":\"$W\"}")
+id=$(jq -r .localId <<<"$U")
+trap 'api POST "$I/projects/$P/accounts:delete" "{\"localId\":\"$id\"}" >/dev/null' EXIT
+S=$(curl -sS "$I/accounts:signInWithPassword?key=$K" -H 'Content-Type: application/json' -d "{\"email\":$(jq .email <<<"$U"),\"password\":\"$W\",\"returnSecureToken\":true}" | jq -r '.idToken // empty')
+[[ -n $S ]] || { echo 'The throwaway account could not sign in.'; exit 1; }
+echo "::add-mask::$S"
+curl -sS -m 70 "https://us-central1-$P.cloudfunctions.net/getNearbyStores" -H "Authorization: Bearer $S" -H 'Content-Type: application/json' -d '{"data":{"country":"US","postalCode":"78701","radiusMeters":12000}}' \
+  | jq -r 'if .result then "Nearby stores found: \(.result.stores | length)" else "Nearby stores failed: \(.)" end'
+for try in 1 2 3; do
+  R=$(curl -sS -m 70 "https://us-central1-$P.cloudfunctions.net/planItems" -H "Authorization: Bearer $S" -H 'Content-Type: application/json' -d '{"data":{"text":"purchase butter chicken and get a denim jacket"}}')
+  if jq -e '.result.items | length > 4' <<<"$R" >/dev/null; then jq -r '.result.items[] | [.name, .qty, .dish, .category] | map(. // "-") | join(" | ")' <<<"$R"; exit; fi
+  echo "Try $try: ${R:0:300}"; sleep 20
+done
+echo 'Roles of the account that runs the app:'
+api POST "https://cloudresourcemanager.googleapis.com/v1/projects/$P:getIamPolicy" '{}' | jq -r '.bindings[] | select(any(.members[]; test("^serviceAccount:[0-9]+-compute@"))) | .role' || true
+gcloud logging read 'resource.labels.service_name="planitems" severity>=ERROR' --project "$P" --limit 3 --freshness 10m --format 'value(textPayload,jsonPayload.error,jsonPayload.message)' || true
+exit 1

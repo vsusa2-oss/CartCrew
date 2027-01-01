@@ -50,6 +50,7 @@ export const createHousehold = onCall(async (req) => {
   const uid = requireUid(req);
   const name = requireString(req.data?.name, "Name", 2, 60);
   const { country, postalCode } = requirePostal(req.data?.country, req.data?.postalCode);
+  const address = req.data?.address ? requireString(req.data.address, "Address", 1, 200) : null;
   const photoUrl = req.data?.photoUrl ?? null;
   if (photoUrl !== null && !(typeof photoUrl === "string" && /^https:\/\/.{1,1990}$/.test(photoUrl))) {
     throw new HttpsError("invalid-argument", "photoUrl must be an https link.");
@@ -61,7 +62,7 @@ export const createHousehold = onCall(async (req) => {
     const { code, ref: codeRef } = await freeCode(tx, householdCode);
     const ref = db.collection("households").doc();
     tx.create(ref, {
-      name, country, postalCode, photoUrl, backupCode: code, createdBy: uid, plan: "free",
+      name, country, postalCode, address, photoUrl, backupCode: code, createdBy: uid, plan: "free",
       inviteCountToday: 0, inviteResetAt: Timestamp.fromMillis(Date.now() + DAY), createdAt: FieldValue.serverTimestamp(),
     });
     tx.create(codeRef, { householdId: ref.id, inviteId: null });

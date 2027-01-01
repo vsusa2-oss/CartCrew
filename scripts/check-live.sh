@@ -13,7 +13,7 @@ K=$(jq -r .apiKey <<<"$C") P=$(jq -r .projectId <<<"$C") A=https://identitytoolk
 J=(-H 'Content-Type: application/json')
 expect 'phone sign-in is on' 'CAPTCHA|RECAPTCHA|INVALID_APP_CREDENTIAL' "$(get "${J[@]}" "$A/accounts:sendVerificationCode?key=$K" -d '{"phoneNumber":"+15125550100","recaptchaToken":"none"}')"
 expect 'Google sign-in is on' 'accounts.google.com' "$(get "${J[@]}" "$A/accounts:createAuthUri?key=$K" -d "{\"providerId\":\"google.com\",\"continueUri\":\"https://$P.firebaseapp.com/__/auth/handler\"}")"
-for f in createHousehold sendPhoneInvite acceptInvite getPendingInvites getNearbyStores manageMember; do
+for f in createHousehold sendPhoneInvite acceptInvite getPendingInvites getNearbyStores planItems manageMember; do
   expect "server: $f" 'UNAUTHENTICATED' "$(get "${J[@]}" "https://us-central1-$P.cloudfunctions.net/$f" -d '{"data":{}}')"
 done
 expect 'assistant address' "\"issuer\":\"$S\"" "$(get "$S/.well-known/oauth-authorization-server")"

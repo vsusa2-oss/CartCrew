@@ -30,9 +30,10 @@ service cloud.firestore {
     match /households/{hid} {
       allow read: if isMember(hid);
       // plan, backupCode and invite counters are server-only.
-      allow update: if isAdmin(hid) && changed().hasOnly(['name', 'photoUrl', 'country', 'postalCode'])
+      allow update: if isAdmin(hid) && changed().hasOnly(['name', 'photoUrl', 'country', 'postalCode', 'address'])
         && str(request.resource.data, 'name', 60) && request.resource.data.name.size() >= 2
         && request.resource.data.country in ['US', 'GB', 'IN'] && str(request.resource.data, 'postalCode', 10)
+        && optStr(request.resource.data, 'address', 200)
         && optUrl(request.resource.data, 'photoUrl');
       allow create, delete: if false;
 

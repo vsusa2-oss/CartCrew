@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../data/app_state.dart';
 import '../data/models.dart';
@@ -23,9 +24,9 @@ class AssistantsScreen extends StatelessWidget {
       body: RadioGroup<Assistant>(
         groupValue: chosen, onChanged: (a) => app.saveAssistant(a!),
         child: ListView(padding: const EdgeInsets.fromLTRB(16, 0, 16, 32), children: [
-          const Text('Choose the assistant you want to use. You can connect more than one, and change your mind at any time.'),
+          const Text('Connect an assistant, then just ask it: "add the ingredients for butter chicken to CartCrew". You can connect more than one.'),
           const SizedBox(height: 16),
-          for (final a in Assistant.values) Padding(padding: const EdgeInsets.only(bottom: 10), child: _AssistantCard(a, chosen: a == chosen, ios: ios)),
+          for (final a in Assistant.values) Padding(padding: const EdgeInsets.only(bottom: 10), child: _AssistantCard(a, chosen: a == chosen)),
           const SizedBox(height: 14),
           Text('Connected now', style: text.titleMedium),
           if (app.connectedApps.isEmpty) const Padding(padding: EdgeInsets.symmetric(vertical: 12), child: Text('No assistant has access to your home yet.')),
@@ -52,49 +53,89 @@ class AssistantsScreen extends StatelessWidget {
   }
 }
 
+/// Where each assistant adds a connection, and the steps there. Checked against each company's help pages in January 2027.
+({Uri? page, List<String> steps, String? note}) _setup(Assistant a) => switch (a) {
+  Assistant.gemini => (
+    page: Uri.https('gemini.google.com', '/app'),
+    steps: const [
+      'Tap the button below. It copies the CartCrew address and opens Gemini in your browser.',
+      'In Gemini, open the menu, then Settings, then Connected Apps. On some accounts it is under Personal Intelligence.',
+      'Tap "Add a custom app", paste the address, and tap Next.',
+      'Sign in to CartCrew and tap Allow.',
+      'In the Gemini app, type @, pick CartCrew, and say what you need.',
+    ],
+    note: 'Set it up in the browser, not in the Gemini app. Google offers this to adults in the US, in English, with a personal account.',
+  ),
+  Assistant.chatgpt => (
+    page: Uri.https('chatgpt.com', '/plugins'),
+    steps: const [
+      'Tap the button below, best on a computer. It copies the CartCrew address and opens ChatGPT.',
+      'Tap the plus button, then "Add custom MCP server".',
+      'Name it CartCrew, paste the address, choose OAuth, and create it.',
+      'Sign in to CartCrew and tap Allow.',
+      'In a chat, type @ and pick CartCrew.',
+    ],
+    note: 'OpenAI lets ChatGPT change your list only on Business, Enterprise and Edu plans. On other plans, use Gemini or Claude.',
+  ),
+  Assistant.claude => (
+    page: Uri.https('claude.ai', '/customize/connectors'),
+    steps: const [
+      'Tap the button below. It copies the CartCrew address and opens Claude in your browser.',
+      'Tap Add, then "Add custom connector", and paste the address.',
+      'Sign in to CartCrew and tap Allow.',
+      'In a chat, on your phone too, tap plus, then Connectors, and turn CartCrew on.',
+    ],
+    note: 'Works on every Claude plan. The free plan allows one custom connector.',
+  ),
+  Assistant.other => (
+    page: null,
+    steps: const ['Copy the CartCrew address.', 'In your assistant, find where it adds a custom connector or MCP server, and paste the address.', 'Sign in to CartCrew and tap Allow.'],
+    note: null,
+  ),
+  Assistant.siri => (page: null, steps: const [], note: "Siri can't connect to CartCrew yet. For now, use the mic button in CartCrew, or connect Gemini or Claude, which work on iPhone too."),
+};
+
 class _AssistantCard extends StatelessWidget {
-  const _AssistantCard(this.a, {required this.chosen, required this.ios});
+  const _AssistantCard(this.a, {required this.chosen});
   final Assistant a;
-  final bool chosen, ios;
+  final bool chosen;
+
+  Future<void> _connect(BuildContext context, Uri? page) async {
+    // Not awaited: browsers only open a page straight from a tap.
+    unawaited(Clipboard.setData(ClipboardData(text: mcpServerUrl)));
+    showMessage(context, 'CartCrew address copied');
+    // The assistants' own apps can't add a connection, and this view keeps the link from opening them.
+    if (page != null && !await launchUrl(page, mode: LaunchMode.inAppBrowserView) && context.mounted) showMessage(context, "Couldn't open ${page.host}. Open it in your browser.");
+  }
 
   @override
   Widget build(BuildContext context) {
-    final app = AppState.of(context);
     final theme = Theme.of(context);
-    final connected = app.connectedApps.any((c) => c.assistant == a);
-    final builtIn = a == Assistant.gemini && !ios || a == Assistant.siri && ios;
-    final status = connected ? 'Connected'
-        : builtIn ? 'Built into this phone'
-        : switch (a) {
-            Assistant.siri => 'For iPhone',
-            Assistant.gemini => 'For Android',
-            _ => 'Not connected',
-          };
+    final connected = AppState.of(context).connectedApps.any((c) => c.assistant == a);
+    final (:page, :steps, :note) = _setup(a);
     return Card(
       clipBehavior: Clip.antiAlias,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: BorderSide(color: chosen ? theme.colorScheme.primary : theme.colorScheme.outlineVariant, width: chosen ? 2 : 1)),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         RadioListTile<Assistant>(
-          value: a, title: Text(a.label, style: theme.textTheme.titleMedium), subtitle: Text(status),
-          secondary: connected || builtIn ? Icon(Icons.check_circle, color: theme.colorScheme.primary, semanticLabel: 'Ready') : null,
+          value: a, title: Text(a.label, style: theme.textTheme.titleMedium),
+          subtitle: Text(connected ? 'Connected' : a == Assistant.siri ? 'Not available yet' : chosen ? 'Not connected' : 'Tap to connect'),
+          secondary: connected ? Icon(Icons.check_circle, color: theme.colorScheme.primary, semanticLabel: 'Ready') : null,
         ),
         if (chosen)
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, spacing: 12, children: [
-              switch (a) {
-                Assistant.gemini => Text(ios ? 'Gemini works with CartCrew on Android phones. On iPhone, pick another assistant.' : 'Say "Add milk to CartCrew" or "What do I need at Costco in CartCrew?". Nothing else to set up.'),
-                Assistant.siri => Text(ios ? 'Say "Hey Siri, add to CartCrew" or "Check CartCrew stock". Nothing else to set up.' : 'Siri works with CartCrew on iPhone. On this phone, pick another assistant.'),
-                Assistant.chatgpt || Assistant.claude || Assistant.other => Text('1. Copy the CartCrew address.\n2. In ${a == Assistant.other ? 'your assistant' : a.label}, open Settings, then Connectors, and add a custom connector.\n3. Paste the address and sign in with your phone number or Google.'),
-              },
-              if (a.usesServer)
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, spacing: 10, children: [
+              for (final (n, step) in steps.indexed)
+                Row(crossAxisAlignment: CrossAxisAlignment.start, spacing: 10, children: [Text('${n + 1}.', style: theme.textTheme.labelLarge), Expanded(child: Text(step))]),
+              if (note != null) Text(note, style: theme.textTheme.bodySmall),
+              if (steps.isNotEmpty) ...[
+                SelectableText(mcpServerUrl, style: theme.textTheme.labelLarge),
                 FilledButton.icon(
-                  onPressed: () {
-                    unawaited(Clipboard.setData(ClipboardData(text: mcpServerUrl)));
-                    showMessage(context, 'Address copied');
-                  },
-                  icon: const Icon(Icons.copy), label: const Text('Copy CartCrew address'),
+                  onPressed: () => _connect(context, page),
+                  icon: Icon(page == null ? Icons.copy : Icons.open_in_new), label: Text(page == null ? 'Copy address' : connected ? 'Open ${a.label}' : 'Connect ${a.label}'),
                 ),
+              ],
             ]),
           ),
       ]),

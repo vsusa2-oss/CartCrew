@@ -76,10 +76,10 @@ class DemoApi implements Api {
   DocumentReference<Json> _home(String hid) => db.doc('households/$hid');
 
   @override
-  Future<void> createHousehold({required String name, required Country country, required String postalCode, String? photoUrl}) async {
+  Future<void> createHousehold({required String name, required Country country, required String postalCode, String? address, String? photoUrl}) async {
     final hid = 'home${_n++}', home = _home(hid);
     final user = (await db.doc('users/$_uid').get()).data()!;
-    await home.set({'name': name, 'country': country.code, 'postalCode': postalCode, 'photoUrl': photoUrl, 'backupCode': 'K7M2QX', 'createdBy': _uid, 'plan': 'free'});
+    await home.set({'name': name, 'country': country.code, 'postalCode': postalCode, 'address': address, 'photoUrl': photoUrl, 'backupCode': 'K7M2QX', 'createdBy': _uid, 'plan': 'free'});
     await home.collection('stores').doc(anyStoreId).set({'name': 'Any store', 'category': 'any', 'source': 'custom', 'openCount': 0});
     await home.collection('members').doc(_uid).set({'role': 'ADMIN', 'displayName': user['displayName'], 'phoneMasked': '', 'joinedAt': Timestamp.now(), 'lastActiveAt': Timestamp.now()});
     await db.doc('users/$_uid').update({'householdId': hid});
@@ -153,6 +153,24 @@ class DemoApi implements Api {
     }.indexed)
       NearbyStore.fromJson({'placeId': 'demo_$i', 'name': name, 'source': 'custom', 'distanceMeters': 1900 + 2300 * i, 'lat': 30.5, 'lng': -97.8}),
   ];
+
+  /// A few fixed answers. The real app asks Gemini on the server.
+  @override
+  Future<List<PlannedItem>> planItems(String text) async {
+    final said = normalize(text);
+    Json own(String id, String name, int meters) => {'id': id, 'name': name, 'distanceMeters': meters};
+    final heb = own('heb', 'H-E-B', 2900), desi = own('desi', 'Desi Bazaar', 9800), target = own('target', 'Target', 7100);
+    final ross = {'placeId': 'demo_ross', 'name': 'Ross Dress for Less', 'category': 'clothes', 'source': 'custom', 'distanceMeters': 5400, 'lat': 30.5, 'lng': -97.8};
+    return [
+      if (said.contains('butter chicken'))
+        for (final (name, qty, stores) in [
+          ('Chicken thighs', '1.5 lb', [heb]), ('Butter', '1 stick', [heb]), ('Tomatoes', '1.5 lb', [heb, desi]), ('Heavy cream', '1 cup', [heb]), ('Plain yogurt', '1 cup', [heb, desi]),
+          ('Onion', '1', [heb]), ('Ginger garlic paste', '1 jar', [desi]), ('Garam masala', '1 pack', [desi, heb]), ('Kashmiri chili powder', '1 pack', [desi]), ('Kasuri methi', '1 pack', [desi]),
+        ])
+          PlannedItem.fromJson({'name': name, 'qty': qty, 'dish': 'Butter chicken', 'category': 'groceries', 'stores': stores}),
+      if (said.contains('denim jacket')) PlannedItem.fromJson({'name': 'Denim jacket', 'category': 'clothing', 'stores': [ross, target]}),
+    ];
+  }
 
   @override
   Future<void> disconnectAssistant(String id) => db.doc('users/$_uid/connectedApps/$id').update({'status': 'REVOKED'});

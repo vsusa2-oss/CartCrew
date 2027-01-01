@@ -126,6 +126,7 @@ class HomeFormScreen extends StatefulWidget {
 class _HomeFormScreenState extends State<HomeFormScreen> {
   late final _name = TextEditingController(text: widget.existing?.name);
   late final _postal = TextEditingController(text: widget.existing?.postalCode);
+  late final _address = TextEditingController(text: widget.existing?.address);
   late Country _country = widget.existing?.country ?? Country.us;
   String? _photoUrl;
 
@@ -133,6 +134,7 @@ class _HomeFormScreenState extends State<HomeFormScreen> {
   void dispose() {
     _name.dispose();
     _postal.dispose();
+    _address.dispose();
     super.dispose();
   }
 
@@ -147,11 +149,12 @@ class _HomeFormScreenState extends State<HomeFormScreen> {
   Future<void> _save() async {
     final app = AppState.read(context), nav = Navigator.of(context);
     if (!_country.validPostal(_postal.text)) throw AppError("That ${_country.postalLabel} doesn't look right. Example: ${_country.postalHint}");
+    final address = tidy(_address.text).isEmpty ? null : tidy(_address.text);
     if (widget.existing == null) {
       // Joining the home changes the profile, and the app then opens it by itself.
-      await app.api.createHousehold(name: tidy(_name.text), country: _country, postalCode: _postal.text.trim().toUpperCase(), photoUrl: _photoUrl);
+      await app.api.createHousehold(name: tidy(_name.text), country: _country, postalCode: _postal.text.trim().toUpperCase(), address: address, photoUrl: _photoUrl);
     } else {
-      await app.saveHome(name: _name.text, country: _country, postalCode: _postal.text);
+      await app.saveHome(name: _name.text, country: _country, postalCode: _postal.text, address: address);
       nav.pop();
     }
   }
@@ -171,6 +174,10 @@ class _HomeFormScreenState extends State<HomeFormScreen> {
           controller: _postal, textCapitalization: TextCapitalization.characters,
           decoration: InputDecoration(labelText: _country.postalLabel, hintText: _country.postalHint, helperText: 'Used to find stores near you'),
           onChanged: (_) => setState(() {}),
+        ),
+        TextField(
+          controller: _address, maxLength: 200, minLines: 2, maxLines: 3, keyboardType: TextInputType.streetAddress, textCapitalization: TextCapitalization.words, autofillHints: const [AutofillHints.fullStreetAddress],
+          decoration: const InputDecoration(labelText: 'Full address (optional)', hintText: 'House number, street, city', helperText: 'Only members of your home can see it', counterText: '', alignLabelWithHint: true),
         ),
         if (widget.existing == null) ...[
           if (_photoUrl != null) ClipRRect(borderRadius: BorderRadius.circular(16), child: Image.network(_photoUrl!, height: 140, fit: BoxFit.cover, semanticLabel: 'Home photo')),

@@ -24,7 +24,7 @@ quiet() { "$@" >/dev/null; }
 # A new account or service can take a few seconds to exist everywhere.
 retry() { local i; for i in 1 2 3 4 5 6; do quiet "$@" && return; sleep 10; done; echo "Failed: $*"; exit 1; }
 
-services=(artifactregistry cloudbilling cloudbuild cloudfunctions cloudresourcemanager cloudscheduler cloudtasks compute eventarc fcm firebase firebaseextensions
+services=(aiplatform artifactregistry cloudbilling cloudbuild cloudfunctions cloudresourcemanager cloudscheduler cloudtasks compute eventarc fcm firebase firebaseextensions
   firebasehosting firebaserules firebasestorage firestore iam iamcredentials identitytoolkit logging pubsub run secretmanager serviceusage storage sts)
 services=("${services[@]/%/.googleapis.com}")
 # Google accepts 20 at a time.
@@ -39,7 +39,7 @@ for r in firebase.admin cloudfunctions.admin run.admin cloudscheduler.admin clou
 
 # What the running app itself may do, and what Google's event delivery needs.
 R="$N-compute@developer.gserviceaccount.com"
-for r in cloudbuild.builds.builder run.invoker eventarc.eventReceiver datastore.user firebaseauth.admin cloudtasks.enqueuer iam.serviceAccountUser firebasecloudmessaging.admin storage.objectAdmin; do grant "$R" "$r"; done
+for r in cloudbuild.builds.builder run.invoker eventarc.eventReceiver datastore.user firebaseauth.admin cloudtasks.enqueuer iam.serviceAccountUser firebasecloudmessaging.admin storage.objectAdmin aiplatform.user; do grant "$R" "$r"; done
 grant "service-$N@gcp-sa-pubsub.iam.gserviceaccount.com" iam.serviceAccountTokenCreator
 grant "service-$N@gcp-sa-eventarc.iam.gserviceaccount.com" eventarc.serviceAgent
 

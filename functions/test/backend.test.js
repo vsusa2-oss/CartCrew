@@ -9,7 +9,8 @@ for (const line of require("node:fs").readFileSync(`${__dirname}/../secret.local
 const fns = require("../lib/index.js");
 const { db, stockId, maskPhone, Timestamp } = require("../lib/common.js");
 const { summarize, inQuietHours } = require("../lib/activity.js");
-const { metersBetween, } = require("../lib/stores.js");
+const { metersBetween } = require("../lib/stores.js");
+const { google } = require("../lib/plan.js");
 
 const A = "+15125550100", B = "+15125550101", C = "+15125550102";
 const as = (uid, phone, data, extra = {}) => ({ data, auth: { uid, token: { phone_number: phone, auth_time: Date.now() / 1000, ...extra } } });
@@ -35,6 +36,7 @@ test("creates a home with an admin, a code and no second home", async () => {
   const hid = await home();
   const h = await db.doc(`households/${hid}`).get();
   assert.match(h.get("backupCode"), /^[2-9A-Z]{6}$/);
+  assert.equal(h.get("address"), null);
   assert.equal((await db.doc(`households/${hid}/members/ana`).get()).get("role"), "ADMIN");
   assert.equal((await db.doc("users/ana").get()).get("householdId"), hid);
   await fails(call("createHousehold", "ana", A, { name: "Two", country: "US", postalCode: "78641" }), "already-exists");
@@ -199,6 +201,39 @@ test("store search uses OSM without a Places key, then the cache", async () => {
     await fails(call("getNearbyStores", "ana", A, { country: "US", lat: 999, lng: 0 }), "invalid-argument");
     globalThis.fetch = async () => { throw new Error("down"); };
     await fails(call("getNearbyStores", "ana", A, { ...q, postalCode: "10001" }), "unavailable");
+  } finally { globalThis.fetch = real; }
+});
+
+test("a dish becomes ingredients with likely stores, and bad answers are dropped", async () => {
+  const hid = await home();
+  await db.doc(`households/${hid}/stores/desi`).set({ name: "Desi Bazaar", category: "store", source: "custom", openCount: 0 });
+  const real = globalThis.fetch; let asked, answer;
+  google.token = async () => "test";
+  globalThis.fetch = async (url, init) => {
+    if (String(url).includes("nominatim")) return Response.json([{ lat: "30.57", lon: "-97.85" }]);
+    if (String(url).includes("overpass")) return Response.json({ elements: [
+      ...Array.from({ length: 9 }, (_, n) => ({ type: "node", id: n, lat: 30.571, lon: -97.85, tags: { name: `Corner ${n}`, shop: "convenience" } })),
+      { type: "node", id: 50, lat: 30.64, lon: -97.85, tags: { name: "Ross", shop: "clothes" } }] });
+    asked = JSON.parse(JSON.parse(init.body).contents[0].parts[0].text);
+    return answer ?? new Response("no", { status: 403 });
+  };
+  const reply = (items) => Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify({ items }) }] } }] });
+  try {
+    answer = reply([
+      { name: "Chicken  thighs", qty: "1.5 lb", dish: "Butter chicken", category: "groceries", stores: [0, 0, 99] },
+      { name: "chicken thighs", category: "groceries", stores: [] }, { name: "", category: "groceries", stores: [] },
+      { name: "Denim jacket", category: "denim", stores: [7] },
+    ]);
+    const { items } = await call("planItems", "ana", A, { text: "butter chicken and a denim jacket" });
+    assert.match(asked.stores[0], /^0: Desi Bazaar .*ours/);
+    assert.equal(asked.stores.filter((x) => x.includes("Corner")).length, 6);
+    assert.match(asked.stores[7], /Ross \(clothes/);
+    assert.ok(!JSON.stringify(asked).includes("78641"));
+    assert.deepEqual(items.map((i) => [i.name, i.qty, i.dish, i.category, i.stores.map((x) => x.id ?? x.placeId)]), [
+      ["Chicken thighs", "1.5 lb", "Butter chicken", "groceries", ["desi"]], ["Denim jacket", null, null, "other", ["osm_node_50"]]]);
+    answer = null;
+    await fails(call("planItems", "ana", A, { text: "butter chicken" }), "unavailable");
+    await fails(call("planItems", "ana", A, { text: "" }), "invalid-argument");
   } finally { globalThis.fetch = real; }
 });
 

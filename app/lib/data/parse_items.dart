@@ -12,7 +12,7 @@ Store? matchStore(String spoken, Iterable<Store> stores) {
 }
 
 final _bullet = RegExp(r'^\s*(?:[-*•·]|\d+[.)]|\[.?\])\s*');
-final _lead = RegExp(r"^(?:please\s+)?(?:can you\s+)?(?:add|buy|get|grab|pick up|we need|i need|we're out of|need)\s+", caseSensitive: false);
+final _lead = RegExp(r"^(?:please\s+)?(?:can you\s+)?(?:add|buy|purchase|order|get|grab|pick up|we need|i need|we're out of|need)\s+", caseSensitive: false);
 final _tail = RegExp(r'\s+(?:to|on|in)\s+(?:cartcrew|(?:my|the|our)\s+(?:shopping\s+)?list)[.!]?$', caseSensitive: false);
 final _qty = RegExp(r'^(\d+(?:[.,]\d+)?\s*(?:x|kg|g|lbs?|oz|l|ml|litres?|liters?|gallons?|packs?|boxe?s?|bottles?|cans?|bags?|dozen|rolls?)?)\s+(?:of\s+)?(.{2,})$', caseSensitive: false);
 

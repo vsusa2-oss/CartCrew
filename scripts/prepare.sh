@@ -9,6 +9,9 @@ gcloud firestore databases describe --project "$P" &>/dev/null || gcloud firesto
 api GET "https://firebasestorage.googleapis.com/v1alpha/projects/$P/defaultBucket" '' 404 | grep -q '"bucket"' \
   || api POST "https://firebasestorage.googleapis.com/v1alpha/projects/$P/defaultBucket" '{"location":"US-CENTRAL1"}' 409 >/dev/null
 
+# Gemini, which turns a dish into ingredients.
+gcloud services enable aiplatform.googleapis.com --project "$P" --quiet
+
 # Sign-in by phone and email link. Google needs one tap in the console, because Google creates its own credentials there.
 api POST "https://identitytoolkit.googleapis.com/v2/projects/$P/identityPlatform:initializeAuth" '{}' '400 409' >/dev/null
 api PATCH "https://identitytoolkit.googleapis.com/admin/v2/projects/$P/config?updateMask=signIn.phoneNumber.enabled,signIn.email,smsRegionConfig" \

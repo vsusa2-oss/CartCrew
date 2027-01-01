@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { FieldValue, HttpsError, Timestamp, db, household, normalize, rateLimit, sha256, MINUTE, DAY } from "../common.js";
 import { addLog, transition } from "../activity.js";
-import { lookupStores } from "../stores.js";
+import { lookupStores, mixed } from "../stores.js";
 import { MAYBE, MATCH, pick, pickStore, similarity, type StoreRow } from "./match.js";
 
 export type Scope = "items:read" | "items:write" | "stock:read" | "stores:read";
@@ -25,7 +25,7 @@ export class ToolError extends Error {
   toJSON() { return { error: { code: this.code, message: this.message, ...this.details } }; }
 }
 
-const CATEGORIES = ["groceries", "pharmacy", "clothing", "home", "hardware", "other"] as const;
+export const CATEGORIES = ["groceries", "pharmacy", "clothing", "home", "hardware", "other"] as const;
 const category = z.enum(CATEGORIES);
 const text = (max: number) => z.string().trim().min(1).max(max);
 const item = text(120).describe("Item id, or its name as the person said it");
@@ -107,7 +107,7 @@ const tool = <S extends z.ZodRawShape>(t: Omit<Tool<S>, "input" | "run"> & { inp
 export const TOOLS = {
   add_items: tool({
     title: "Add items", scope: "items:write",
-    description: "Add 1 to 25 items to the family shopping list. Items already on the list or in stock at home come back as warnings and are not added. Ask the person, then call again with forceAdd for those items only.",
+    description: "Add 1 to 25 items to the family shopping list. Items already on the list or in stock at home come back as warnings and are not added. Ask the person, then call again with forceAdd for those items only. For a dish, add its ingredients, not the dish, with a note such as 'for butter chicken'.",
     input: {
       items: z.array(z.strictObject({
         name: z.string().trim().min(2).max(120), store: store.optional().describe("Leave out for Any store"), qty: text(40).optional(), notes: text(500).optional().describe("Size, colour, brand"), category: category.optional(),
@@ -272,12 +272,12 @@ export const TOOLS = {
     },
   }),
   get_nearby_stores: tool({
-    title: "Find nearby stores", scope: "stores:read", readOnly: true, description: "Stores near the home's saved postal code.",
+    title: "Find nearby stores", scope: "stores:read", readOnly: true, description: "Stores the home already uses, and others near its postal code with the kind of store each one is. Use it to work out where something is likely sold; it doesn't know what is in stock.",
     input: { radiusMeters: z.number().int().min(500).max(50_000).default(8000) },
     async run(h, a) {
-      const r = await lookupStores(h.ctx.uid, { country: h.data.country, postalCode: h.data.postalCode, radiusMeters: a.radiusMeters });
-      const stores = r.stores.slice(0, 15).map(({ name, category: c, distanceMeters }) => ({ name, category: c, distanceMeters }));
-      return { stores, spoken: stores.length ? `Nearby: ${list(stores.slice(0, 5).map((s) => s.name))}.` : "I found no stores nearby." };
+      const r = await lookupStores(h.ctx.uid, { country: h.data.country, postalCode: h.data.postalCode, radiusMeters: a.radiusMeters }, mixed);
+      const stores = r.stores.slice(0, 40).map(({ name, category: c, distanceMeters }) => ({ name, category: c, distanceMeters }));
+      return { homeStores: h.stores.filter((s) => s.id !== "any").map((s) => s.name), stores, spoken: stores.length ? `Nearby: ${list(stores.slice(0, 5).map((s) => s.name))}.` : "I found no stores nearby." };
     },
   }),
   get_recent_activity: tool({

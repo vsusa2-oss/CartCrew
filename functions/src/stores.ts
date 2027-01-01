@@ -7,7 +7,7 @@ type Store = { placeId: string; name: string; category: string; source: "places"
 type Point = { lat: number; lng: number };
 
 const TYPES = ["supermarket", "grocery_store", "warehouse_store", "pharmacy", "drugstore", "department_store", "hardware_store",
-  "home_improvement_store", "clothing_store", "discount_store", "convenience_store", "asian_grocery_store"];
+  "home_improvement_store", "clothing_store", "shoe_store", "electronics_store", "discount_store", "convenience_store", "asian_grocery_store"];
 const UA = { "User-Agent": "CartCrew/1.0" };
 
 async function json(url: string, init: RequestInit = {}): Promise<any> {
@@ -48,7 +48,7 @@ async function fromOsm(where: Point | null, country: string, postal: string, rad
     center = { lat: Number(hit.lat), lng: Number(hit.lon) };
   }
   const near = `(around:${radius},${center.lat},${center.lng})`;
-  const query = `[out:json][timeout:10];(nwr["shop"~"^(supermarket|convenience|wholesale|chemist|department_store|clothes|hardware|doityourself|greengrocer|general)$"]["name"]${near};nwr["amenity"="pharmacy"]["name"]${near};);out center 200;`;
+  const query = `[out:json][timeout:10];(nwr["shop"~"^(supermarket|convenience|wholesale|chemist|department_store|clothes|hardware|doityourself|greengrocer|general|variety_store|shoes|electronics|butcher|bakery|sports|pet|baby_goods)$"]["name"]${near};nwr["amenity"="pharmacy"]["name"]${near};);out center 600;`;
   const r = await json("https://overpass-api.de/api/interpreter", { method: "POST", headers: UA, body: new URLSearchParams({ data: query }) });
   return {
     center,
@@ -67,7 +67,21 @@ export function metersBetween(a: Point, b: Point): number {
 
 export const getNearbyStores = onCall({ secrets: [PLACES_API_KEY] }, (req) => lookupStores(requireUid(req), req.data ?? {}));
 
-export async function lookupStores(uid: string, data: Record<string, any>) {
+type Near = Store & { distanceMeters: number };
+const nearest = (stores: Near[]) => stores.slice(0, 40);
+/** The closest few of each kind, one per name, so a street of corner shops never hides the only clothes shop. */
+export function mixed(stores: Near[]): Near[] {
+  const names = new Set<string>(), kinds = new Map<string, number>();
+  return stores.filter((s) => {
+    const n = kinds.get(s.category) ?? 0, name = s.name.toLowerCase();
+    if (n >= 6 || names.has(name)) return false;
+    names.add(name); kinds.set(s.category, n + 1);
+    return true;
+  }).slice(0, 50);
+}
+
+/** `choose` gets every store found, nearest first. */
+export async function lookupStores(uid: string, data: Record<string, any>, choose = nearest) {
   const { lat, lng } = data;
   const radius = Number(data.radiusMeters ?? 8000);
   if (!(radius >= 500 && radius <= 50_000)) throw new HttpsError("invalid-argument", "radiusMeters must be 500 to 50000.");
@@ -85,7 +99,7 @@ export async function lookupStores(uid: string, data: Record<string, any>) {
   const ref = db.doc(`storeCache/${country}_${place}_${Math.round(radius)}`);
   const reply = (center: Point, stores: Store[], cached: boolean) => ({
     cached,
-    stores: stores.map((s) => ({ ...s, distanceMeters: metersBetween(gps ? { lat, lng } : center, s) })).sort((a, b) => a.distanceMeters - b.distanceMeters).slice(0, 40),
+    stores: choose(stores.map((s) => ({ ...s, distanceMeters: metersBetween(gps ? { lat, lng } : center, s) })).sort((a, b) => a.distanceMeters - b.distanceMeters)),
   });
 
   const hit = (await ref.get()).data();

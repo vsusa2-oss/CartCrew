@@ -181,8 +181,8 @@ class FirebaseApi implements Api {
       (id: r['inviteId']! as String, joinUrl: r['joinUrl']! as String, code: r['backupCode']! as String, smsSent: r['smsSent'] == true);
 
   @override
-  Future<void> createHousehold({required String name, required Country country, required String postalCode, String? photoUrl}) =>
-      _call('createHousehold', {'name': name, 'country': country.code, 'postalCode': postalCode, 'photoUrl': ?photoUrl});
+  Future<void> createHousehold({required String name, required Country country, required String postalCode, String? address, String? photoUrl}) =>
+      _call('createHousehold', {'name': name, 'country': country.code, 'postalCode': postalCode, 'address': ?address, 'photoUrl': ?photoUrl});
 
   @override
   Future<SentInvite> sendPhoneInvite(String hid, String phone, {required bool admin}) async =>
@@ -216,6 +216,11 @@ class FirebaseApi implements Api {
     final r = await _call('getNearbyStores', {'country': country.code, 'postalCode': ?postalCode, 'lat': ?lat, 'lng': ?lng, 'radiusMeters': 12000});
     return [for (final s in r['stores']! as List) NearbyStore.fromJson((s as Map).cast<String, Object?>())];
   }
+
+  @override
+  Future<List<PlannedItem>> planItems(String text) async => [
+    for (final i in (await _call('planItems', {'text': text}))['items']! as List) PlannedItem.fromJson((i as Map).cast<String, Object?>()),
+  ];
 
   @override
   Future<void> disconnectAssistant(String id) => _call('disconnectAssistant', {'id': id});

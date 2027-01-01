@@ -3,6 +3,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../data/app_state.dart';
 import '../data/models.dart';
+import 'assistants.dart';
 import 'item_card.dart';
 import 'quick_add.dart';
 import 'theme.dart';
@@ -36,6 +37,17 @@ class StoresTab extends StatelessWidget {
           EmptyState(icon: Icons.shopping_basket_outlined, title: 'All stocked up — tap + to add an item', action: app.stores.length < 2 ? 'Find stores near you' : null, onAction: () => pickStore(context))
         else
           for (final s in stores) Padding(padding: const EdgeInsets.fromLTRB(16, 0, 16, 12), child: _StoreCard(s)),
+        if (app.connectedApps.isEmpty)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+            child: Card(
+              clipBehavior: Clip.antiAlias,
+              child: ListTile(
+                leading: const Icon(Icons.auto_awesome_outlined), title: const Text('Connect Gemini, ChatGPT or Claude'), subtitle: const Text('Then ask it to add things to your list'),
+                trailing: const Icon(Icons.chevron_right), onTap: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => const AssistantsScreen())),
+              ),
+            ),
+          ),
       ],
     ]);
   }

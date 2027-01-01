@@ -39,7 +39,7 @@ typedef FoundInvite = ({String inviteId, String householdId, String householdNam
 
 /// The Cloud Functions in functions/src.
 abstract interface class Api {
-  Future<void> createHousehold({required String name, required Country country, required String postalCode, String? photoUrl});
+  Future<void> createHousehold({required String name, required Country country, required String postalCode, String? address, String? photoUrl});
   Future<SentInvite> sendPhoneInvite(String hid, String phone, {required bool admin});
   Future<SentInvite> resendInvite(String hid, String inviteId);
   Future<void> revokeInvite(String hid, String inviteId);
@@ -48,6 +48,8 @@ abstract interface class Api {
   Future<void> manageMember(String hid, String uid, String action);
   Future<void> deleteAccount();
   Future<List<NearbyStore>> nearbyStores({required Country country, String? postalCode, double? lat, double? lng});
+  /// Turns a dish into ingredients and finds likely stores. Nothing is added until the person agrees.
+  Future<List<PlannedItem>> planItems(String text);
   Future<void> disconnectAssistant(String id);
   Future<String> uploadPhoto(Uint8List bytes);
 }

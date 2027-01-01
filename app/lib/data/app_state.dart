@@ -344,9 +344,9 @@ class AppState extends ChangeNotifier {
 
   Future<void> saveAssistant(Assistant a) => _userDoc.update({'assistant': a.name});
 
-  Future<void> saveHome({required String name, required Country country, required String postalCode}) => firestore()
+  Future<void> saveHome({required String name, required Country country, required String postalCode, String? address}) => firestore()
       .doc('households/${household!.id}')
-      .update({'name': tidy(name), 'country': country.code, 'postalCode': postalCode.trim().toUpperCase()});
+      .update({'name': tidy(name), 'country': country.code, 'postalCode': postalCode.trim().toUpperCase(), 'address': address});
 
   Future<void> _savePushToken() async {
     if (account == null || profile == null) return;

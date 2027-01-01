@@ -134,6 +134,34 @@ class NearbyStore {
   final double lat, lng;
 }
 
+/// A store likely to sell something: one of the home's own, or one nearby that isn't on the list yet.
+class LikelyStore {
+  LikelyStore.fromJson(Json d)
+    : id = d['id'] as String?,
+      name = d['name'] as String,
+      distanceMeters = (d['distanceMeters'] as num?)?.toInt(),
+      nearby = d['id'] == null ? NearbyStore.fromJson(d) : null;
+  final String? id;
+  final String name;
+  final int? distanceMeters;
+  final NearbyStore? nearby;
+}
+
+/// What planItems understood: an ingredient of [dish], or a thing on its own.
+class PlannedItem {
+  PlannedItem.fromJson(Json d)
+    : name = d['name'] as String,
+      qty = d['qty'] as String?,
+      notes = d['notes'] as String?,
+      dish = d['dish'] as String?,
+      category = Category.values.asNameMap()[d['category']] ?? Category.other,
+      stores = [for (final s in d['stores'] as List) LikelyStore.fromJson((s as Map).cast<String, Object?>())];
+  final String name;
+  final String? qty, notes, dish;
+  final Category category;
+  final List<LikelyStore> stores;
+}
+
 class StockEntry {
   StockEntry.fromDoc(Doc d)
     : id = d.id,
@@ -196,10 +224,11 @@ class Household {
       country = Country.parse(d.data()!['country']),
       postalCode = d.data()!['postalCode'] as String? ?? '',
       code = d.data()!['backupCode'] as String? ?? '',
+      address = d.data()!['address'] as String?,
       photoUrl = d.data()!['photoUrl'] as String?;
   final String id, name, postalCode, code;
   final Country country;
-  final String? photoUrl;
+  final String? address, photoUrl;
 }
 
 const _publicUrl = String.fromEnvironment('PUBLIC_URL');
@@ -216,7 +245,6 @@ enum Assistant {
 
   const Assistant(this.label);
   final String label;
-  bool get usesServer => this == chatgpt || this == claude || this == other;
   static Assistant? parse(Object? name) => values.where((a) => a.name == name).firstOrNull;
 }
 

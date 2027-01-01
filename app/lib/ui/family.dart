@@ -69,6 +69,7 @@ class _FamilyTabState extends State<FamilyTab> {
     final app = AppState.of(context), home = app.household;
     final text = Theme.of(context).textTheme;
     if (home == null) return const SingleChildScrollView(child: Skeleton());
+    void edit() => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => HomeFormScreen(existing: home)));
     return ListView(padding: const EdgeInsets.fromLTRB(16, 0, 16, 32), children: [
       const ConnectionNotice(),
       const SizedBox(height: 8),
@@ -91,6 +92,11 @@ class _FamilyTabState extends State<FamilyTab> {
               IconButton(tooltip: 'Share home code', icon: const Icon(Icons.share_outlined), onPressed: () => SharePlus.instance.share(ShareParams(text: 'Join "${home.name}" on CartCrew with the code ${home.code}'))),
             ]),
           ),
+          if (home.address != null || app.isAdmin)
+            ListTile(
+              leading: const Icon(Icons.home_outlined), title: Text(home.address ?? 'Add your address'), subtitle: home.address == null ? const Text('Optional') : null,
+              trailing: app.isAdmin ? const Icon(Icons.chevron_right) : null, onTap: app.isAdmin ? edit : null,
+            ),
         ]),
       ),
       const SizedBox(height: 20),
@@ -130,7 +136,7 @@ class _FamilyTabState extends State<FamilyTab> {
           icon: const Icon(Icons.person_add_alt), label: const Text('Invite by phone'),
         ),
         const SizedBox(height: 8),
-        OutlinedButton(onPressed: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => HomeFormScreen(existing: home))), child: const Text('Edit home')),
+        OutlinedButton(onPressed: edit, child: const Text('Edit home')),
       ],
     ]);
   }

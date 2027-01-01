@@ -6,6 +6,7 @@ import '../data/models.dart';
 import '../data/services.dart';
 import 'onboarding.dart' show currentPosition;
 import 'theme.dart';
+import 'voice.dart';
 import 'widgets.dart';
 
 /// Adds an item, or edits [item].
@@ -124,6 +125,18 @@ class _ItemSheetState extends State<_ItemSheet> {
                 Expanded(child: Text('$warning. You can still add it.', style: const TextStyle(color: Color(0xFF3D2A00)))),
                 IconButton(tooltip: 'Dismiss', onPressed: () => setState(() => _dismissedWarning = key), icon: const Icon(Icons.close, size: 20, color: Color(0xFF3D2A00))),
               ]),
+            ),
+          ),
+        if (_item == null && app.online && key.length >= 3)
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: TextButton.icon(
+              icon: const Icon(Icons.auto_awesome_outlined, size: 18), label: const Text('Find ingredients and stores'),
+              onPressed: () {
+                final nav = Navigator.of(context);
+                nav.pop();
+                openVoiceSheet(nav.context, text: _name.text);
+              },
             ),
           ),
         Text('Which store?', style: theme.textTheme.labelLarge),

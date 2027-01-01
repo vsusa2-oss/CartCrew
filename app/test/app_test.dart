@@ -97,13 +97,38 @@ void main() {
     await open(t);
     await tap(t, find.byTooltip('Account'));
     await tap(t, find.text('AI assistants'));
-    expect(find.textContaining('Add milk to CartCrew'), findsOneWidget);
+    expect(find.text('Connect Gemini'), findsOneWidget);
     await tap(t, find.text('ChatGPT'));
     expect(app.profile!.assistant, Assistant.chatgpt);
-    expect(find.text('Copy CartCrew address'), findsOneWidget);
+    expect(find.text('Connect ChatGPT'), findsOneWidget);
+    expect(find.textContaining('only on Business'), findsOneWidget);
     await tap(t, find.text('Disconnect'));
     await tap(t, find.text('Disconnect').last);
     expect(app.connectedApps, isEmpty);
+  });
+
+  testWidgets('a dish becomes ingredients and a thing gets a likely store', (t) async {
+    await open(t);
+    await tap(t, find.byTooltip('Add by voice'));
+    await t.enterText(find.widgetWithText(TextField, 'Your list'), 'butter chicken and a denim jacket');
+    await t.pump(const Duration(seconds: 2));
+    await t.pumpAndSettle();
+    expect(find.text('To make Butter chicken'), findsOneWidget);
+    // Tomatoes are already on the sample list, so 10 of the 11 stay ticked.
+    await tap(t, find.text('Add 10 items'));
+    expect([named('Garam masala').storeId, named('Garam masala').notes], ['desi', 'For Butter chicken']);
+    expect(app.storeName(named('Denim jacket').storeId), 'Ross Dress for Less');
+  });
+
+  testWidgets('the full address is optional and can be added later', (t) async {
+    await open(t);
+    await tap(t, find.text('Family'));
+    await tap(t, find.text('Add your address'));
+    await t.enterText(find.widgetWithText(TextField, 'Full address (optional)'), '12 Oak St, Leander');
+    await t.pumpAndSettle();
+    await tap(t, find.text('Save'));
+    expect(app.household!.address, '12 Oak St, Leander');
+    expect(find.text('12 Oak St, Leander'), findsOneWidget);
   });
 
   testWidgets('dashboard shows only stores with something to buy, nearest first', (t) async {

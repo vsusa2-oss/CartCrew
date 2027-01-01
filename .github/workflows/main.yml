@@ -63,6 +63,10 @@ jobs:
           deploy() { functions/node_modules/.bin/firebase deploy --project "$PROJECT" --non-interactive --force; }
           # Google's event delivery can need a few minutes the first time.
           deploy || { sleep 120; deploy; }
+      # The app still works without it, so a failure here is shown and doesn't hold back the Android file.
+      - name: Ask for a dish
+        continue-on-error: true
+        run: scripts/check-ai.sh
   apk:
     needs: deploy
     runs-on: ubuntu-latest

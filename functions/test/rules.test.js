@@ -50,6 +50,9 @@ test("members can't raise their role, plan or quota; only admins see invites", a
   await assertFails(updateDoc(doc(ana, P), { plan: "family_annual" }));
   await assertFails(updateDoc(doc(ben, P), { name: "Ben's" }));
   await assertSucceeds(updateDoc(doc(ana, P), { name: "New name" }));
+  await assertSucceeds(updateDoc(doc(ana, P), { address: "12 Oak St, Leander TX" }));
+  await assertSucceeds(updateDoc(doc(ana, P), { address: null }));
+  await assertFails(updateDoc(doc(ana, P), { address: "x".repeat(201) }));
   await assertFails(getDoc(doc(ben, `${P}/invitations/v1`)));
   await assertSucceeds(getDoc(doc(ana, `${P}/invitations/v1`)));
 });
