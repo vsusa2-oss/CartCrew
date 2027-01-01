@@ -9,10 +9,12 @@ import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:geolocator/geolocator.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:play_install_referrer/play_install_referrer.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:speech_to_text/speech_to_text.dart';
 import 'browser.dart';
 import 'models.dart';
 import 'services.dart';
@@ -272,6 +274,20 @@ class PhoneDevice implements Device {
     final s = await _messaging.requestPermission();
     // ignore: deprecated_member_use
     return s.authorizationStatus == AuthorizationStatus.denied ? null : _messaging.getToken();
+  }
+
+  @override
+  bool get remembersAnswers => !kIsWeb;
+
+  @override
+  Future<void> askForEverything() async {
+    for (final ask in <Future<Object?> Function()>[_messaging.requestPermission, SpeechToText().initialize, Geolocator.requestPermission]) {
+      try {
+        await ask();
+      } catch (_) {
+        // Each one is optional, and is asked for again only when it's needed.
+      }
+    }
   }
 
   @override

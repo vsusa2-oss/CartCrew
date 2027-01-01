@@ -348,8 +348,17 @@ class AppState extends ChangeNotifier {
       .doc('households/${household!.id}')
       .update({'name': tidy(name), 'country': country.code, 'postalCode': postalCode.trim().toUpperCase(), 'address': address});
 
+  /// Everything the phone must allow is asked for once, on its own screen, before anything else can ask.
+  bool get askFirst => device.remembersAnswers && prefs.getBool('askedForEverything') != true;
+  Future<void> answerAll({required bool ask}) async {
+    if (ask) await device.askForEverything();
+    await prefs.setBool('askedForEverything', true);
+    notifyListeners();
+    if (ask) unawaited(_savePushToken());
+  }
+
   Future<void> _savePushToken() async {
-    if (account == null || profile == null) return;
+    if (account == null || profile == null || askFirst) return;
     try {
       final token = await device.pushToken();
       if (token != null) await _userDoc.update({'fcmTokens': FieldValue.arrayUnion([token])});

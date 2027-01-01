@@ -63,6 +63,12 @@ abstract interface class Device {
   /// The invite token that came through Google Play, on the first launch only.
   Future<String?> installToken();
   Future<String?> pushToken();
+
+  /// Whether this phone remembers an answer. Browsers decide for themselves when to ask again.
+  bool get remembersAnswers;
+
+  /// Asks for notifications, microphone and location, one after the other. Any of them may be refused.
+  Future<void> askForEverything();
   Stream<String> get pushTokenChanges;
   Future<String> timeZone();
 }

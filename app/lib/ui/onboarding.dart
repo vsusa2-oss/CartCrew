@@ -51,6 +51,22 @@ class _NameScreenState extends State<NameScreen> {
   ]);
 }
 
+class PermissionsScreen extends StatelessWidget {
+  const PermissionsScreen({super.key});
+  @override
+  Widget build(BuildContext context) => _Page(title: 'Allow everything once', children: [
+    const Text('Your phone asks about each of these in turn. Choose "While using the app" and it won\'t ask again.'),
+    for (final (icon, title, why) in const [
+      (Icons.notifications_outlined, 'Notifications', 'When family adds or buys something'),
+      (Icons.mic_none, 'Microphone', 'To add things by voice'),
+      (Icons.location_on_outlined, 'Location', 'To find stores near you'),
+    ])
+      ListTile(contentPadding: EdgeInsets.zero, leading: Icon(icon), title: Text(title), subtitle: Text(why)),
+    ActionButton(label: 'Allow all', onPressed: () => AppState.read(context).answerAll(ask: true)),
+    TextButton(onPressed: () => AppState.read(context).answerAll(ask: false), child: const Text('Not now')),
+  ]);
+}
+
 class LinkPhoneScreen extends StatelessWidget {
   const LinkPhoneScreen({super.key});
   @override

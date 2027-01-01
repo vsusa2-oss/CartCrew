@@ -75,6 +75,7 @@ class _Gate extends StatelessWidget {
         ),
       );
     }
+    if (app.askFirst) return const PermissionsScreen();
     if (profile.householdId != null) return const HomeShell();
     if (profile.displayName.isEmpty) return const NameScreen();
     if (app.account!.phone == null && !app.phoneSkipped) return const LinkPhoneScreen();

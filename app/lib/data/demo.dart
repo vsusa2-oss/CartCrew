@@ -61,6 +61,10 @@ class DemoDevice implements Device {
   @override
   Future<String?> pushToken() async => null;
   @override
+  bool get remembersAnswers => false;
+  @override
+  Future<void> askForEverything() async {}
+  @override
   Stream<String> get pushTokenChanges => const Stream.empty();
   @override
   Future<String> timeZone() async => 'America/Chicago';

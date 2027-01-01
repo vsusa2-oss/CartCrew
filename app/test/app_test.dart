@@ -16,6 +16,19 @@ late FakeFirebaseFirestore db;
 late DemoAuth auth;
 late AppState app;
 
+class _Phone extends DemoDevice {
+  int asked = 0, tokens = 0;
+  @override
+  bool get remembersAnswers => true;
+  @override
+  Future<void> askForEverything() async => asked++;
+  @override
+  Future<String?> pushToken() async {
+    tokens++;
+    return null;
+  }
+}
+
 Future<void> open(WidgetTester t, {bool sample = true, Size size = const Size(390, 844), double textScale = 1}) async {
   t.view.physicalSize = size;
   t.view.devicePixelRatio = 1;
@@ -118,6 +131,19 @@ void main() {
     await tap(t, find.text('Add 10 items'));
     expect([named('Garam masala').storeId, named('Garam masala').notes], ['desi', 'For Butter chicken']);
     expect(app.storeName(named('Denim jacket').storeId), 'Ross Dress for Less');
+  });
+
+  testWidgets('the phone is asked for everything once', (t) async {
+    await open(t, sample: false);
+    final phone = _Phone();
+    app = AppState(auth: auth, api: DemoApi(db, auth), device: phone, prefs: await SharedPreferences.getInstance(), firestore: () => db);
+    await t.pumpWidget(CartCrewApp(key: UniqueKey(), state: app));
+    auth.become(sampleAccount);
+    await t.pumpAndSettle();
+    expect([find.text('Allow everything once').evaluate().length, phone.tokens], [1, 0]);
+    await tap(t, find.text('Allow all'));
+    expect([phone.asked, phone.tokens, app.askFirst], [1, 1, false]);
+    expect(find.text('Add item'), findsOneWidget);
   });
 
   testWidgets('the full address is optional and can be added later', (t) async {

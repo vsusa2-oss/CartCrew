@@ -45,10 +45,11 @@ class _VoiceSheetState extends State<_VoiceSheet> {
   Future<void> _listen() async {
     if (_listening) return _speech.stop();
     try {
-      final ok = await _speech.initialize(
-        onStatus: (s) => mounted ? setState(() => _listening = s == 'listening') : null,
-        onError: (_) => mounted ? setState(() => _problem = "Didn't catch that. Tap the mic to try again, or type below.") : null,
-      );
+      final ok = await _speech.initialize();
+      // Set here because initialize keeps the first listeners it was ever given.
+      _speech
+        ..statusListener = ((s) => mounted ? setState(() => _listening = s == 'listening') : null)
+        ..errorListener = ((_) => mounted ? setState(() => _problem = "Didn't catch that. Tap the mic to try again, or type below.") : null);
       if (!mounted) return;
       if (!ok) return setState(() => _problem = "The mic isn't available. Type or paste your list instead.");
       setState(() => _problem = null);

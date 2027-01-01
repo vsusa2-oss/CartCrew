@@ -52,12 +52,13 @@ function allowed(client: Client, raw: unknown): URL | null {
   return ok ? u : null;
 }
 
+const GOOGLE = /^oauth-redirect(-sandbox|-test)?\.googleusercontent\.com$/;
 /** Known assistants are recognised by where the answer is sent. A client can call itself anything, so its name proves nothing. */
 function identify(host: string, claimed: string): { source: Source; name: string } {
   const under = (d: string) => host === d || host.endsWith(`.${d}`);
   if (under("chatgpt.com") || under("openai.com")) return { source: "chatgpt", name: "ChatGPT" };
   if (under("claude.ai") || under("claude.com")) return { source: "claude", name: "Claude" };
-  if (/^oauth-redirect(-sandbox|-test)?\.googleusercontent\.com$/.test(host)) return { source: "gemini", name: "Gemini" };
+  if (GOOGLE.test(host)) return { source: "gemini", name: "Gemini" };
   return { source: "assistant", name: claimed };
 }
 
@@ -185,6 +186,17 @@ export async function token(req: Request, res: Response) {
     if (!t || t.type !== (grantType === "refresh_token" ? "refresh" : "code") || t.clientId !== clientId) return null;
     const app = await tx.get(appRef(t));
     if (!active(app, t)) return null;
+    // Asked of the client, as Gemini connections made before it was recognised carry another source.
+    const google = t.type === "refresh" && ((await tx.get(db.doc(`oauthClients/${t.clientId}`))).get("redirectUris") ?? []).some((u: string) => GOOGLE.test(new URL(u).hostname));
+    if (google && t.purgeAt.toMillis() > Date.now()) {
+      // Google keeps one refresh token per connection and asks servers to extend it in place of replacing it.
+      const { usedAt: _, ...same } = { ...t, source: "gemini" as const };
+      tx.update(ref, { purgeAt: at(REFRESH_TTL), source: "gemini" });
+      tx.update(app.ref, { source: "gemini", clientName: "Gemini" });
+      tx.create(tokenRef(access), { ...same, type: "access", purgeAt: at(ACCESS_TTL) });
+      refresh = raw;
+      return t.scopes;
+    }
     if (t.usedAt && (t.type === "code" || Date.now() - t.usedAt.toMillis() > REFRESH_LEEWAY)) {
       // Used twice means someone copied it, so the whole connection is cut.
       tx.update(app.ref, { status: "REVOKED" });
@@ -192,14 +204,6 @@ export async function token(req: Request, res: Response) {
     }
     if (t.purgeAt.toMillis() <= Date.now()) return null;
     if (t.type === "code" && (t.redirectUri !== b.redirect_uri || sha256url(one(b.code_verifier) ?? "") !== t.challenge)) return null;
-    if (t.type === "refresh" && t.source === "gemini") {
-      // Google keeps one refresh token per connection and asks servers to extend it in place of replacing it.
-      const { usedAt: _, ...same } = t;
-      tx.update(ref, { purgeAt: at(REFRESH_TTL) });
-      tx.create(tokenRef(access), { ...same, type: "access", purgeAt: at(ACCESS_TTL) });
-      refresh = raw;
-      return t.scopes;
-    }
     const { redirectUri: _r, challenge: _c, usedAt: _u, ...base } = t;
     // A used code must be remembered for as long as its tokens could live, or its reuse would go unnoticed.
     tx.update(ref, { usedAt: t.usedAt ?? Timestamp.now(), ...(t.type === "code" ? { purgeAt: at(REFRESH_TTL) } : {}) });

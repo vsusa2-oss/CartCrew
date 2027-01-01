@@ -231,11 +231,15 @@ test("Gemini is recognised by Google's address and keeps its refresh token", asy
   assert.equal(t.scope, "items:write");
   const app = (await db.collection("users/ana/connectedApps").where("source", "==", "gemini").get()).docs[0];
   assert.equal(app?.get("clientName"), "Gemini");
+  // A connection made before Gemini was recognised, whose token was already used once.
+  await app.ref.update({ source: "assistant" });
+  for (const d of (await db.collection("oauthTokens").where("type", "==", "refresh").get()).docs) await d.ref.update({ source: "assistant", usedAt: Timestamp.fromMillis(Date.now() - 3600_000) });
   for (let n = 0; n < 2; n++) {
     const again = await (await refresh()).json();
     assert.equal(again.refresh_token, t.refresh_token);
     assert.notEqual(again.access_token, t.access_token);
   }
+  assert.equal((await app.ref.get()).get("source"), "gemini");
   const meta = await (await fetch(`${URL_}/.well-known/oauth-authorization-server`)).json();
   assert.ok(meta.scopes_supported.includes("offline_access"));
 });
