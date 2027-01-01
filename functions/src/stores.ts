@@ -124,7 +124,7 @@ export async function followHome(hid: string, uid: string) {
   const { country, postalCode, area } = home.data() ?? {};
   const now = `${country}_${postalCode}`;
   if (!home.exists || area === now) return;
-  // Without a search, stores in another country can still be told apart. `area` stays as it was, so the next request measures again.
+  // Without a search, stores in another country can still be told apart. `area` then matches no address, so the next request measures again, also after moving back.
   const center = await lookupStores(uid, { country, postalCode, radiusMeters: 12_000 }).then((r) => r.center, () => null);
   await db.runTransaction(async (tx) => {
     const [fresh, all] = await Promise.all([tx.get(ref), tx.get(ref.collection("stores"))]);
@@ -143,7 +143,7 @@ export async function followHome(hid: string, uid: string) {
         tx.update(d.ref, { country: its, away: its !== country });
       }
     }
-    if (center) tx.update(ref, { area: now });
+    tx.update(ref, { area: center ? now : `${from}_unmeasured` });
   });
   await tidyStores(hid);
 }

@@ -263,7 +263,10 @@ test("stores follow the home to a new address and back", async () => {
     assert.ok((await stores.doc("heb").get()).get("distanceMeters") < 5000);
     globalThis.fetch = async () => { throw new TypeError("fetch failed"); };
     await fails(move("IN", "400050"), "unavailable");
-    assert.deepEqual([(await stores.doc("heb").get()).get("away"), (await stores.doc("typed").get()).get("away"), (await stores.doc("kirana").get()).get("away"), (await home.get()).get("area")], [true, true, false, "US_78642"]);
+    assert.deepEqual([(await stores.doc("heb").get()).get("away"), (await stores.doc("typed").get()).get("away"), (await stores.doc("kirana").get()).get("away"), (await home.get()).get("area")], [true, true, false, "US_unmeasured"]);
+    await fails(move("US", "78642"), "unavailable").catch(() => {}); // back again before anything was measured
+    assert.deepEqual([(await stores.doc("heb").get()).get("away"), (await stores.doc("typed").get()).get("away")], [false, false]);
+    await home.update({ country: "IN", postalCode: "400050" });
     // Google answers while OpenStreetMap is down.
     globalThis.fetch = async (url, init) => {
       if (!String(url).startsWith("https://places.googleapis.com/")) throw new TypeError("fetch failed");
@@ -387,9 +390,11 @@ test("one shop entered twice becomes one, with every item, and can be taken apar
   await call("separateStores", "ana", A, { householdId: hid, storeId: "osm" });
   assert.deepEqual([await at("milk"), await at("besan"), await at("late")], ["osm", "typed", "typed"]);
   await shop("other", "Costco"); // tidies again, and leaves them apart
-  await fns.tidyHomes.run({});
+  const real = globalThis.fetch;
+  globalThis.fetch = async (url) => Response.json(String(url).includes("nominatim") ? [{ lat: "30.57", lon: "-97.85" }] : { elements: [] });
+  try { await fns.tidyHomes.run({}); } finally { globalThis.fetch = real; }
   assert.deepEqual(await live(), ["any", "heb1", "heb2", "maps", "osm", "other", "typed"]);
-  assert.equal((await h.get()).get("tidied"), true);
+  assert.equal((await h.get()).get("tidied"), 2);
 });
 
 test("deleting an item tells the family who did it, once", async () => {

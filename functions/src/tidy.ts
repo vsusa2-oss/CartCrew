@@ -3,8 +3,8 @@ import { onDocumentCreated } from "firebase-functions/v2/firestore";
 import { onCall } from "firebase-functions/v2/https";
 import { onSchedule } from "firebase-functions/v2/scheduler";
 import { compact } from "./assistant/match.js";
-import { FieldValue, HttpsError, db, household, requireAdmin, requireId, requireUid } from "./common.js";
-import { metersBetween } from "./stores.js";
+import { FieldValue, HttpsError, PLACES_API_KEY, db, household, requireAdmin, requireId, requireUid } from "./common.js";
+import { followHome, metersBetween } from "./stores.js";
 
 /** Two maps can place one shop this far apart. Branches of a chain are further from each other. */
 const SAME_PLACE = 500;
@@ -71,11 +71,17 @@ export async function forwardItem(hid: string, iid: string, storeId: string) {
 
 export const onStoreCreated = onDocumentCreated({ document: "households/{hid}/stores/{sid}", retry: true }, (event) => tidyStores(event.params.hid));
 
-/** Homes from before shops were combined. Each is done once. shortcut: reads every home's flag, query for it when there are thousands. */
-export const tidyHomes = onSchedule("every 1 hours", async () => {
+/** Homes from before shops were combined, where shops could also stay hidden after moving away and back. Each is measured again and tidied once. shortcut: reads every home's flag, query for it when there are thousands. */
+export const tidyHomes = onSchedule({ schedule: "every 1 hours", secrets: [PLACES_API_KEY], timeoutSeconds: 300 }, async () => {
   for (const h of (await db.collection("households").select("tidied").get()).docs) {
-    if (h.get("tidied")) continue;
-    await tidyStores(h.id).then(() => h.ref.update({ tidied: true })).catch((e) => logger.error("Shops weren't combined", { error: String(e) }));
+    if (h.get("tidied") === 2) continue;
+    try {
+      await h.ref.update({ area: FieldValue.delete() });
+      await followHome(h.id, "tidyHomes");
+      if (!String((await h.ref.get()).get("area")).endsWith("_unmeasured")) await h.ref.update({ tidied: 2 });
+    } catch (e) {
+      logger.error("Shops weren't combined", { error: String(e) });
+    }
   }
 });
 
