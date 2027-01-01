@@ -2,10 +2,12 @@ name: Try the released app
 on: { push: { branches: [try-phone] } }
 permissions: { contents: read }
 jobs:
-  phone:
+  wiki:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 3
     steps:
-      - uses: actions/checkout@v7
-      - run: gh release download --pattern CartCrew.apk && scripts/try-apk.sh CartCrew.apk
-        env: { GH_TOKEN: "${{ github.token }}" }
+      - run: |
+          U='https://en.wikipedia.org/w/api.php?action=query&format=json&formatversion=2&redirects=1&prop=pageimages&piprop=thumbnail%7Cname&pithumbsize=250&pilimit=50&titles=Cooked+rice%7CBiryani%7CShoe%7CJean+jacket%7CPaneer'
+          curl -sS -A 'CartCrew/1.0' -i "$U" | cut -c1-1500; echo
+          s=$(curl -sS -A 'CartCrew/1.0' "$U" | jq -r '[.query.pages[].thumbnail.source][0]'); echo "$s"
+          curl -sS -A 'CartCrew/1.0' -o x -D - "$s"; ls -l x; head -c 300 x | strings | head
