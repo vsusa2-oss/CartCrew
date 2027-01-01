@@ -177,8 +177,8 @@ test("homes stay apart, scopes hold, and calls are limited", async () => {
 test("the activity feed says which assistant did it", async () => {
   await run("add_items", { items: [{ name: "Milk" }] }, { source: "chatgpt" });
   let log;
-  for (let i = 0; i < 100 && !log; i++) { log = (await db.collection(`${H}/activityLogs`).get()).docs[0]; await new Promise((r) => setTimeout(r, 100)); }
-  assert.equal(log.get("source"), "chatgpt");
+  for (let i = 0; i < 100 && !log; i++) { log = (await db.collection(`${H}/activityLogs`).where("summary", ">=", "added Milk").where("source", "==", "chatgpt").get()).docs[0]; await new Promise((r) => setTimeout(r, 100)); }
+  assert.ok(log, "no entry from ChatGPT"); // entries of the test before this one can still arrive
   assert.match((await run("get_recent_activity", { item: "milk" })).spoken, /Ana added Milk.* via ChatGPT/);
 });
 
