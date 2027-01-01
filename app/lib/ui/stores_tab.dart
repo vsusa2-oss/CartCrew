@@ -97,7 +97,7 @@ class _StoreCard extends StatelessWidget {
     final app = AppState.of(context);
     final theme = Theme.of(context);
     final open = app.withStatus(ItemStatus.toBuy).where((i) => i.storeId == store.id).toList();
-    final people = open.map((i) => app.members.where((m) => m.uid == i.addedBy).firstOrNull?.name).nonNulls.toSet().take(3).toList();
+    final people = open.expand((i) => i.askedBy).map((u) => app.members.where((m) => m.uid == u).firstOrNull?.name).nonNulls.toSet().take(3).toList();
     void go() => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => ShopScreen(storeId: store.id)));
     return Card(
       clipBehavior: Clip.antiAlias,

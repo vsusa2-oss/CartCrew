@@ -94,6 +94,11 @@ test("items: valid shape, own attribution, legal transitions", async () => {
   await assertSucceeds(deleteDoc(doc(ben, `${P}/items/i1`)));
 });
 
+test("only the server says who else asked for an item", async () => {
+  await assertFails(setDoc(doc(ben, `${P}/items/i9`), newItem("ben", { askedBy: ["ana"] })));
+  await assertFails(updateDoc(doc(ben, `${P}/items/i1`), { askedBy: ["ana"], updatedBy: "ben", updatedAt: now() }));
+});
+
 test("second BOUGHT never replaces the first, and is recorded", async () => {
   await assertSucceeds(buy(ana, "ana"));
   await assertFails(buy(ben, "ben"));

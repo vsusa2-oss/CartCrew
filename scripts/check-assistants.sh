@@ -9,8 +9,8 @@ gcloud logging read 'resource.type="cloud_run_revision" resource.labels.service_
 echo 'Warnings and errors:'
 gcloud logging read 'resource.type="cloud_run_revision" resource.labels.service_name="assistantgateway" severity>=WARNING jsonPayload.message:*' --project "$P" --limit 60 --freshness 6h \
   --format 'csv[no-heading](timestamp.date("%H:%M:%S"),jsonPayload.message,jsonPayload.error,jsonPayload.code)' | cut -c1-250 || true
-echo 'Shops combined:'
-gcloud logging read 'resource.type="cloud_run_revision" (jsonPayload.message=("Shops combined" OR "Shops weren\x27t combined") OR (resource.labels.service_name="tidyhomes" severity>=ERROR))' --project "$P" --limit 20 --freshness 6h \
+echo 'Shops and items combined:'
+gcloud logging read 'resource.type="cloud_run_revision" (jsonPayload.message=("Shops combined" OR "Items combined" OR "Shops weren\x27t combined") OR (resource.labels.service_name="tidyhomes" severity>=ERROR))' --project "$P" --limit 20 --freshness 6h \
   --format 'csv[no-heading](timestamp.date("%H:%M:%S"),resource.labels.service_name,jsonPayload.message,jsonPayload.combined,jsonPayload.error)' | cut -c1-250 || true
 echo 'Runs of tidyHomes:'
 gcloud logging read 'resource.type="cloud_run_revision" resource.labels.service_name="tidyhomes"' --project "$P" --limit 15 --freshness 2h \

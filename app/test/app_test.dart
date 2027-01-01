@@ -291,6 +291,55 @@ void main() {
     expect(app.withStatus(ItemStatus.toBuy).where((i) => i.nameLower == 'eggs'), isEmpty);
   });
 
+  test('what counts as the same thing', () {
+    expect({for (final n in ['Eggs', 'egg', 'the eggs']) itemKey(n)}, hasLength(1));
+    expect(itemKey('Milk 1 gallon'), isNot(itemKey('Milk 2 gallons')));
+    const food = Category.groceries, wear = Category.clothing;
+    expect([sameKind('2%, For kheer', food, '2%', food), sameKind('2%', food, null, food), sameKind('2%', food, 'organic', food)], [true, true, false]);
+    expect([sameKind('For kids', wear, null, wear), sameKind('Size M', wear, 'size m', wear)], [false, true]);
+  });
+
+  testWidgets('the same item from two people shows once, and again after it is bought', (t) async {
+    await open(t);
+    final milk = named('Milk'), items = db.collection('households').doc(app.household!.id).collection('items');
+    final ben = app.members.firstWhere((m) => m.uid != milk.addedBy).uid;
+    final raw = (await items.doc(milk.id).get()).data()!;
+    List<Item> milks() => app.withStatus(ItemStatus.toBuy).where((i) => i.name == 'Milk').toList();
+    await items.doc('twin').set({...raw, 'addedBy': ben, 'qty': '3 pints'});
+    await items.doc('brand').set({...raw, 'addedBy': ben, 'notes': 'Horizon organic'});
+    await t.pumpAndSettle();
+    expect(milks(), hasLength(2));
+    final one = milks().firstWhere((i) => i.notes != 'Horizon organic');
+    expect(one.askedBy.toSet(), {milk.addedBy, ben});
+    expect(one.qty, contains('3 pints'));
+    await items.doc('brand').delete();
+    await items.doc('twin').delete();
+    await items.doc(milk.id).update({'status': 'BOUGHT', 'boughtBy': ben, 'boughtAt': raw['updatedAt']});
+    await t.pumpAndSettle();
+    expect(app.addItem(name: 'Milk', storeId: 'heb', category: Category.groceries), isNotNull);
+    await t.pumpAndSettle();
+    expect(milks(), hasLength(1));
+  });
+
+  testWidgets('an item on another shop\'s list is asked about first', (t) async {
+    await open(t);
+    int milks() => app.withStatus(ItemStatus.toBuy).where((i) => i.nameLower == 'milk').length;
+    Future<void> add() async {
+      await tap(t, find.text('Add item'));
+      await t.enterText(find.byType(TextField).first, 'milk');
+      await t.pumpAndSettle();
+      await tap(t, find.widgetWithText(ChoiceChip, 'Costco'));
+      await tap(t, find.text('Add to list'));
+      expect(find.text('Already on another list'), findsOneWidget);
+    }
+    await add();
+    await tap(t, find.text('Keep at H-E-B'));
+    expect([milks(), named('Milk').askedBy.contains(app.uid)], [1, true]);
+    await add();
+    await tap(t, find.text('Buy it at both'));
+    expect(milks(), 2);
+  });
+
   testWidgets('words that are not shopping are questioned, not added', (t) async {
     await open(t);
     final before = app.items.length;

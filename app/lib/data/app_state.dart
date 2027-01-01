@@ -171,11 +171,30 @@ class AppState extends ChangeNotifier {
   bool isCombined(String id) => _merged.any((s) => s.mergedInto == id);
   String storeName(String id) => store(id)?.name ?? (id == anyStoreId ? 'Any store' : 'Store');
   StockEntry? stockFor(String name) => stock.where((s) => s.id == stockIdFor(name)).firstOrNull;
+  /// Also finds "eggs" when "egg" is at home.
+  StockEntry? atHome(String name) => stock.where((s) => s.inStock && itemKey(s.name) == itemKey(name)).firstOrNull;
+  /// What is still to buy under this name, at any shop. Bought things can always be added again.
+  List<Item> listed(String name) => withStatus(ItemStatus.toBuy).where((i) => itemKey(i.name) == itemKey(name)).toList();
+
+  /// Returns null when it was on that shop's list already, where it stays one entry with everyone's name and amount.
+  Undo? addItem({required String name, required String storeId, required Category category, String? qty, String? notes, String? photoUrl, String? linkUrl}) {
+    final same = listed(name).where((i) => i.storeId == storeId && sameKind(i.notes, i.category, notes, category)).firstOrNull;
+    if (same != null && same.askedBy.contains(uid) && [qty, notes, photoUrl, linkUrl].every((v) => v == null)) return null;
+    final undo = lists!.add(name: name, storeId: storeId, category: category, qty: qty, notes: notes, photoUrl: photoUrl, linkUrl: linkUrl);
+    return same == null ? undo : null;
+  }
+
   String nameOf(String? uid) => uid == this.uid
       ? 'you'
       : uid == deletedUid
       ? 'Deleted Member'
       : members.where((m) => m.uid == uid).firstOrNull?.name ?? 'Former member';
+
+  /// "you", "you and Ben" or "you, Ben and Cat".
+  String namesOf(List<String> uids) {
+    final all = uids.map(nameOf).toList();
+    return all.length < 2 ? all.join() : '${all.sublist(0, all.length - 1).join(', ')} and ${all.last}';
+  }
 
   /// Stores with something to buy, nearest first, then stores without a distance by name.
   List<Store> get activeStores => byDistance(stores.where((s) => _open.any((i) => i.storeId == s.id && i.status == ItemStatus.toBuy && !_deleting.contains(i.id))));
@@ -318,7 +337,7 @@ class AppState extends ChangeNotifier {
     });
     final items = home.collection('items');
     watch('open', items.where('status', whereIn: [ItemStatus.toBuy.code, ItemStatus.notAvailable.code]),
-        (d) => _open = d.map(Item.fromDoc).toList()..sort((a, b) => a.nameLower.compareTo(b.nameLower)));
+        (d) => _open = Item.once(d.map(Item.fromDoc))..sort((a, b) => a.nameLower.compareTo(b.nameLower)));
     // shortcut: search and history cover the last 300 finished items, add server search when homes outgrow that.
     watch('history', items.where('status', whereIn: [ItemStatus.bought.code, ItemStatus.noLongerNeeded.code]).orderBy('updatedAt', descending: true).limit(300),
         (d) => _history = d.map(Item.fromDoc).toList());

@@ -394,7 +394,42 @@ test("one shop entered twice becomes one, with every item, and can be taken apar
   globalThis.fetch = async (url) => Response.json(String(url).includes("nominatim") ? [{ lat: "30.57", lon: "-97.85" }] : { elements: [] });
   try { await fns.tidyHomes.run({}); } finally { globalThis.fetch = real; }
   assert.deepEqual(await live(), ["any", "heb1", "heb2", "maps", "osm", "other", "typed"]);
-  assert.equal((await h.get()).get("tidied"), 2);
+  assert.equal((await h.get()).get("tidied"), 3);
+});
+
+test("the same item from several people is on a list once, with every name and amount", async () => {
+  const hid = await home(), h = db.doc(`households/${hid}`), items = h.collection("items");
+  await user("ben", "Ben"); await user("cat", "Cat");
+  for (const [id, name] of [["ben", "Ben"], ["cat", "Cat"]]) await h.collection("members").doc(id).set({ displayName: name, role: "member" });
+  const by = (uid, over) => item({ name: "Milk", storeId: "heb", addedBy: uid, updatedBy: uid, qty: null, notes: null, ...over });
+  const open = async () => (await items.where("status", "==", "TO_BUY").get()).docs.map((d) => ({ id: d.id, ...d.data() }));
+  await h.collection("stores").doc("heb").set({ name: "H-E-B", openCount: 0 });
+  await items.doc("old").set(by("ben", { status: "BOUGHT", boughtBy: "ben" }));
+  // All three phones send theirs at the same moment.
+  await Promise.all([items.doc("a").set(by("ana", { qty: "2 gallons" })), items.doc("b").set(by("ben", { name: "milk", qty: "1 gallon" })), items.doc("c").set(by("cat", { name: "the Milk", qty: "1 Gallon", notes: "For kheer" }))]);
+  await until(async () => (await open()).length === 1 && (await h.collection("stores").doc("heb").get()).get("openCount") === 1, "one milk");
+  const [milk] = await open();
+  assert.deepEqual([milk.addedBy, ...milk.askedBy].sort(), ["ana", "ben", "cat"]);
+  assert.deepEqual(milk.qty.toLowerCase().split(" + ").sort(), ["1 gallon", "2 gallons"]);
+  assert.equal(milk.notes, "For kheer");
+  // What was there before is kept, and a bought one never counts.
+  assert.equal((await h.collection("itemMerges").get()).size, 2);
+  assert.equal((await items.doc("old").get()).get("status"), "BOUGHT");
+  // Another brand or another shop is another thing to buy.
+  await items.doc(milk.id).update({ notes: "2%", updatedBy: "ana" });
+  await items.doc("d").set(by("ben", { notes: "Horizon organic" }));
+  await items.doc("e").set(by("ben", { storeId: "any" }));
+  // Once it's bought, anyone can add it again.
+  await items.doc(milk.id).update({ status: "BOUGHT", boughtBy: "ana", updatedBy: "ana" });
+  await items.doc("f").set(by("cat", { notes: "2%" }));
+  // No brand named: the one on the list will do.
+  await items.doc("g").set(by("cat"));
+  const logs = async () => (await h.collection("activityLogs").get()).docs.map((d) => `${d.get("actorUid")} ${d.get("summary")}`);
+  await until(async () => (await logs()).filter((l) => /added/.test(l)).length >= 8, "logs");
+  await new Promise((r) => setTimeout(r, 1500));
+  assert.deepEqual((await open()).map((i) => i.id).sort(), ["d", "e", "f"]);
+  assert.deepEqual((await items.doc("d").get()).get("askedBy"), ["cat"]);
+  assert.ok(!(await logs()).some((l) => /deleted|moved/.test(l)), (await logs()).join());
 });
 
 test("deleting an item tells the family who did it, once", async () => {

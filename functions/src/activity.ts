@@ -2,11 +2,11 @@ import type { Transaction } from "firebase-admin/firestore";
 import { getFunctions } from "firebase-admin/functions";
 import { getMessaging } from "firebase-admin/messaging";
 import { logger } from "firebase-functions";
-import { onDocumentCreated, onDocumentWritten } from "firebase-functions/v2/firestore";
+import { type Change, type DocumentSnapshot, type FirestoreEvent, onDocumentCreated, onDocumentWritten } from "firebase-functions/v2/firestore";
 import { onCall } from "firebase-functions/v2/https";
 import { onTaskDispatched } from "firebase-functions/v2/tasks";
 import { DAY, FieldValue, HttpsError, Timestamp, db, household, normalize, requireId, requireMember, requireUid, stockId } from "./common.js";
-import { forwardItem } from "./tidy.js";
+import { forwardItem, tidyItems } from "./tidy.js";
 
 type Log = { type: string; actorUid: string; actorName: string; summary: string; itemId?: string; storeId?: string; source?: string; plan?: string };
 
@@ -19,10 +19,17 @@ export function addLog(tx: Transaction, hid: string, id: string, { plan, ...log 
   });
 }
 
-type Item = { name: string; nameLower: string; storeId: string; status: string; category: string; updatedBy: string; boughtBy?: string | null; boughtAt?: Timestamp | null; alsoTappedBy?: string[]; source?: string; qty?: string | null; notes?: string | null };
+type Item = { combined?: string[]; linkUrl?: string | null; photoUrl?: string | null; name: string; nameLower: string; storeId: string; status: string; category: string; updatedBy: string; boughtBy?: string | null; boughtAt?: Timestamp | null; alsoTappedBy?: string[]; source?: string; qty?: string | null; notes?: string | null };
 
 /** Owns openCount and the activity feed for every item change, including ones synced from an offline queue. */
 export const onItemWritten = onDocumentWritten({ document: "households/{hid}/items/{iid}", retry: true }, async (event) => {
+  await recordChange(event);
+  const before = event.data?.before.data() as Item | undefined, after = event.data?.after.data() as Item | undefined;
+  const changed = (["status", "storeId", "name", "qty", "notes", "linkUrl", "photoUrl"] as const).some((f) => (before?.[f] ?? null) !== (after?.[f] ?? null));
+  if (after?.status === "TO_BUY" && changed) await tidyItems(event.params.hid, after.storeId);
+});
+
+async function recordChange(event: FirestoreEvent<Change<DocumentSnapshot> | undefined, { hid: string; iid: string }>) {
   const before = event.data?.before.data() as Item | undefined, after = event.data?.after.data() as Item | undefined;
   const { hid, iid } = event.params;
   const moved = before?.status !== after?.status || before?.storeId !== after?.storeId;
@@ -40,6 +47,8 @@ export const onItemWritten = onDocumentWritten({ document: "households/{hid}/ite
       if (store.exists) tx.update(ref, { openCount: open.data().count });
     });
   }
+  // The person who asked is in the feed already, when their own item was added.
+  if (!after ? (await household(hid).collection("itemMerges").doc(iid).get()).exists : before && before.combined?.length !== after.combined?.length) return;
   // Combining two entries for one shop is housekeeping, not something a person did.
   const shop = async (id?: string) => (id ? (await household(hid).collection("stores").doc(id).get()).get("mergedInto") as string | undefined : undefined);
   if (after && before && before.storeId !== after.storeId && before.status === after.status && await shop(before.storeId) === after.storeId) return;
@@ -75,7 +84,7 @@ export const onItemWritten = onDocumentWritten({ document: "households/{hid}/ite
       itemId: iid, storeId: after.storeId, source: after.source ?? "app", plan: home.get("plan"),
     });
   });
-});
+}
 
 const NEXT: Record<string, string[]> = {
   TO_BUY: ["BOUGHT", "NOT_AVAILABLE", "NO_LONGER_NEEDED"],

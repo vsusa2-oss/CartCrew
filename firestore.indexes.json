@@ -10,6 +10,7 @@
     { "collectionGroup": "invitations", "fieldPath": "tokenHash", "indexes": [{ "order": "ASCENDING", "queryScope": "COLLECTION_GROUP" }] },
     { "collectionGroup": "activityLogs", "fieldPath": "purgeAt", "ttl": true, "indexes": [] },
     { "collectionGroup": "rateLimits", "fieldPath": "purgeAt", "ttl": true, "indexes": [] },
+    { "collectionGroup": "itemMerges", "fieldPath": "purgeAt", "ttl": true, "indexes": [] },
     { "collectionGroup": "storeCache", "fieldPath": "expiresAt", "ttl": true, "indexes": [] },
     { "collectionGroup": "idempotency", "fieldPath": "purgeAt", "ttl": true, "indexes": [] },
     { "collectionGroup": "oauthClients", "fieldPath": "purgeAt", "ttl": true, "indexes": [] },

@@ -78,7 +78,7 @@ service cloud.firestore {
       match /items/{iid} {
         function validItem(d) {
           return d.keys().hasOnly(['name', 'nameLower', 'storeId', 'category', 'status', 'addedBy', 'updatedBy', 'updatedAt',
-              'qty', 'notes', 'photoUrl', 'linkUrl', 'boughtBy', 'boughtAt', 'dismissedBy', 'alsoTappedBy', 'source'])
+              'qty', 'notes', 'photoUrl', 'linkUrl', 'boughtBy', 'boughtAt', 'dismissedBy', 'alsoTappedBy', 'source', 'askedBy', 'combined'])
             // Only the server may say that an assistant did it.
             && d.source in ['app', 'in_app_voice']
             && str(d, 'name', 120) && d.name.size() >= 2 && str(d, 'nameLower', 150)
@@ -106,9 +106,10 @@ service cloud.firestore {
         allow read: if isMember(hid);
         allow create: if isMember(hid) && validItem(request.resource.data)
           && request.resource.data.status == 'TO_BUY' && request.resource.data.addedBy == uid()
+          && !request.resource.data.keys().hasAny(['askedBy', 'combined']) // only the server combines items
           && request.resource.data.get('boughtBy', null) == null && request.resource.data.get('alsoTappedBy', []).size() == 0;
         allow update: if isMember(hid) && (ownTapOnly()
-          || (validItem(request.resource.data) && !changed().hasAny(['addedBy', 'alsoTappedBy'])
+          || (validItem(request.resource.data) && !changed().hasAny(['addedBy', 'alsoTappedBy', 'askedBy', 'combined'])
               && validTransition(resource.data, request.resource.data)));
         // Whoever deletes an item stamps it first, so the activity feed can say who did it.
         allow delete: if isMember(hid) && resource.data.updatedBy == uid();

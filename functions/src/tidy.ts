@@ -2,8 +2,8 @@ import { logger } from "firebase-functions";
 import { onDocumentCreated } from "firebase-functions/v2/firestore";
 import { onCall } from "firebase-functions/v2/https";
 import { onSchedule } from "firebase-functions/v2/scheduler";
-import { compact } from "./assistant/match.js";
-import { FieldValue, HttpsError, PLACES_API_KEY, db, household, requireAdmin, requireId, requireUid } from "./common.js";
+import { compact, itemKey } from "./assistant/match.js";
+import { DAY, FieldValue, HttpsError, PLACES_API_KEY, Timestamp, db, household, requireAdmin, requireId, requireUid } from "./common.js";
 import { followHome, metersBetween } from "./stores.js";
 
 /** Two maps can place one shop this far apart. Branches of a chain are further from each other. */
@@ -69,16 +69,63 @@ export async function forwardItem(hid: string, iid: string, storeId: string) {
   });
 }
 
+const parts = (s: string | null | undefined, by: RegExp) => (s ?? "").split(by).map((p) => p.trim()).filter(Boolean);
+/** Every different part once: "2 gallons" and "1 gallon" become "2 gallons + 1 gallon". */
+const joined = (a: string[], b: string[], by: string) => [...a, ...b.filter((p) => !a.some((q) => q.toLowerCase() === p.toLowerCase()))].join(by) || null;
+/** For these, "for kids" or no size at all can mean a different thing. */
+const exact = (d: Doc) => ["clothing", "pharmacy"].includes(d.get("category"));
+const details = (d: Doc) => parts(d.get("notes"), /,/).filter((p) => exact(d) || !/^for /i.test(p)).map((p) => p.toLowerCase()).sort().join();
+/** Another size or brand is another thing. Someone who named none is happy with the one that was named. What it's for, such as "For butter chicken", doesn't matter. */
+const sameKind = (a: Doc, b: Doc) => details(a) === details(b) || (!exact(a) && !exact(b) && (!details(a) || !details(b)));
+
+/** What the two items become as one, or null when they are different things. The app's Item.plus() must match. */
+function together(a: Doc, b: Doc) {
+  if (a.get("storeId") !== b.get("storeId") || itemKey(a.get("name")) !== itemKey(b.get("name")) || !sameKind(a, b)) return null;
+  if (["linkUrl", "photoUrl"].some((f) => a.get(f) && b.get(f) && a.get(f) !== b.get(f))) return null;
+  const qty = joined(parts(a.get("qty"), / \+ /), parts(b.get("qty"), / \+ /), " + "), notes = joined(parts(a.get("notes"), /,/), parts(b.get("notes"), /,/), ", ");
+  if ((qty ?? "").length > 40 || (notes ?? "").length > 500) return null; // never lose part of what someone asked for
+  const askedBy = [...new Set<string>([...(a.get("askedBy") ?? []), b.get("addedBy"), ...(b.get("askedBy") ?? [])])].filter((u) => u !== a.get("addedBy"));
+  return { qty, notes, askedBy, linkUrl: a.get("linkUrl") ?? b.get("linkUrl") ?? null, photoUrl: a.get("photoUrl") ?? b.get("photoUrl") ?? null };
+}
+
+/** One open item for one thing at one shop, with everyone who asked for it. Bought items never count. itemMerges keeps what each was for 30 days. */
+export async function tidyItems(hid: string, storeId?: string) {
+  const home = household(hid), open = home.collection("items").where("status", "==", "TO_BUY");
+  const combined = await db.runTransaction(async (tx) => {
+    const docs = (await tx.get(storeId ? open.where("storeId", "==", storeId) : open)).docs.sort((a, b) => a.createTime.toMillis() - b.createTime.toMillis() || a.id.localeCompare(b.id));
+    const kept: Doc[] = [];
+    let n = 0;
+    for (const d of docs) {
+      const i = n < PAGE ? kept.findIndex((k) => together(k, d)) : -1;
+      if (i < 0) { kept.push(d); continue; }
+      const k = kept[i], now = together(k, d)!, combinedIds = [...(k.get("combined") ?? []), d.id];
+      // Later twins are compared with what this one has become.
+      kept[i] = { id: k.id, ref: k.ref, get: (f: string) => (f === "combined" ? combinedIds : f in now ? now[f as keyof typeof now] : k.get(f)) } as Doc;
+      tx.set(home.collection("itemMerges").doc(d.id), { ...d.data(), into: k.id, purgeAt: Timestamp.fromMillis(Date.now() + 30 * DAY) });
+      tx.delete(d.ref);
+      n++;
+    }
+    for (const k of kept) if (k.get("combined") && !docs.includes(k as (typeof docs)[0])) {
+      tx.update(k.ref, { ...Object.fromEntries(["qty", "notes", "askedBy", "linkUrl", "photoUrl", "combined"].map((f) => [f, k.get(f) ?? null])) });
+    }
+    return n;
+  });
+  if (combined) logger.info("Items combined", { combined });
+}
+
 export const onStoreCreated = onDocumentCreated({ document: "households/{hid}/stores/{sid}", retry: true }, (event) => tidyStores(event.params.hid));
 
 /** Homes from before shops were combined, where shops could also stay hidden after moving away and back. Each is measured again and tidied once. shortcut: reads every home's flag, query for it when there are thousands. */
 export const tidyHomes = onSchedule({ schedule: "every 1 hours", secrets: [PLACES_API_KEY], timeoutSeconds: 300 }, async () => {
   for (const h of (await db.collection("households").select("tidied").get()).docs) {
-    if (h.get("tidied") === 2) continue;
+    if (h.get("tidied") === 3) continue;
     try {
       await h.ref.update({ area: FieldValue.delete() });
       await followHome(h.id, "tidyHomes");
-      if (!String((await h.ref.get()).get("area")).endsWith("_unmeasured")) await h.ref.update({ tidied: 2 });
+      if (!String((await h.ref.get()).get("area")).endsWith("_unmeasured")) {
+        await tidyItems(h.id);
+        await h.ref.update({ tidied: 3 });
+      }
     } catch (e) {
       logger.error("Shops weren't combined", { error: String(e) });
     }

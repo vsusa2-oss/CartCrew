@@ -20,6 +20,9 @@ export function similarity(a: string, b: string): number {
   return x.size + y.size === 0 ? 0 : both / (x.size + y.size - both);
 }
 
+/** "Eggs", "egg" and "the eggs" are one thing to buy, "milk 1 gallon" and "milk 2 gallons" are two. The app's itemKey() must match. */
+export const itemKey = (s: string) => [...tokens(s)].join("") || s.trim().toLowerCase();
+
 export const MATCH = 0.75, MAYBE = 0.5;
 
 export type Pick<T> = { kind: "one"; value: T } | { kind: "many"; values: T[] } | { kind: "none" };

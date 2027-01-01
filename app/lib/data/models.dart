@@ -60,6 +60,38 @@ enum Country {
 String tidy(String s) => s.trim().replaceAll(RegExp(r'\s+'), ' ');
 String normalize(String name) => tidy(name).toLowerCase();
 
+String _stem(String w) =>
+    w.length > 4 && w.endsWith('ies') ? '${w.substring(0, w.length - 3)}y'
+    : w.length > 4 && RegExp(r'(oes|ses|xes|ches|shes)$').hasMatch(w) ? w.substring(0, w.length - 2)
+    : w.length > 3 && w.endsWith('s') && !RegExp(r'(ss|us|is)$').hasMatch(w) ? w.substring(0, w.length - 1)
+    : w;
+
+/// "Eggs", "egg" and "the eggs" are one thing to buy. Must match itemKey() in functions/src/assistant/match.ts.
+String itemKey(String name) {
+  final words = name.toLowerCase().replaceAll(RegExp("['’]"), '').split(RegExp(r'[^\p{L}\p{M}\p{N}]+', unicode: true)).where((w) => w.isNotEmpty).toList();
+  final kept = words.where((w) => !const {'the', 'a', 'an', 'some', 'of', 'my', 'our'}.contains(w)).toList();
+  final key = {for (final w in kept.isEmpty ? words : kept) _stem(w)}.join();
+  return key.isEmpty ? normalize(name) : key;
+}
+
+List<String> _parts(String? s, Pattern by) => [for (final p in (s ?? '').split(by)) if (p.trim().isNotEmpty) p.trim()];
+String? _joined(List<String> a, List<String> b, String by) {
+  final all = [...a, ...b.where((p) => !a.any((q) => q.toLowerCase() == p.toLowerCase()))];
+  return all.isEmpty ? null : all.join(by);
+}
+
+/// For these, "for kids" or no size at all can mean a different thing.
+bool _exact(Category c) => c == Category.clothing || c == Category.pharmacy;
+String _details(String? notes, Category category) =>
+    (_parts(notes, ',').where((p) => _exact(category) || !p.toLowerCase().startsWith('for ')).map((p) => p.toLowerCase()).toList()..sort()).join(',');
+
+/// Another size or brand is another thing. Someone who named none is happy with the one that was named.
+/// What it's for, such as "For butter chicken", doesn't matter.
+bool sameKind(String? a, Category ca, String? b, Category cb) {
+  final x = _details(a, ca), y = _details(b, cb);
+  return x == y || (!_exact(ca) && !_exact(cb) && (x.isEmpty || y.isEmpty));
+}
+
 /// Must match stockId() in functions/src/common.ts.
 String stockIdFor(String name) => sha256.convert(utf8.encode(normalize(name))).toString().substring(0, 24);
 
@@ -77,7 +109,8 @@ abstract interface class Entry {
 class Item implements Entry {
   Item.fromDoc(Doc d) : this._(d.id, d.data()!, d.metadata.hasPendingWrites);
   Item._(this.id, Json d, this.pending)
-    : name = d['name'] as String? ?? '',
+    : _raw = d,
+      name = d['name'] as String? ?? '',
       storeId = d['storeId'] as String? ?? anyStoreId,
       category = Category.parse(d['category']),
       status = ItemStatus.parse(d['status']),
@@ -90,7 +123,8 @@ class Item implements Entry {
       // The server fills timestamps in; until it does, the change was made just now.
       boughtAt = _time(d['boughtAt']) ?? (d['status'] == 'BOUGHT' ? DateTime.now() : null),
       updatedAt = _time(d['updatedAt']) ?? DateTime.now(),
-      tappedBy = [...?(d['alsoTappedBy'] as List?)?.cast<String>()];
+      tappedBy = [...?(d['alsoTappedBy'] as List?)?.cast<String>()],
+      askedBy = [d['addedBy'] as String? ?? '', ...?(d['askedBy'] as List?)?.cast<String>()];
 
   @override
   final String id, name, storeId;
@@ -104,11 +138,39 @@ class Item implements Entry {
   final DateTime? boughtAt;
   final DateTime updatedAt;
   final List<String> tappedBy;
+  /// Everyone who asked for it, the first one first.
+  final List<String> askedBy;
+  final Json _raw;
   final bool pending;
 
   /// Every shopper records their own tap, so the credited buyer is filtered out here.
   Iterable<String> get alsoTappedBy => status == ItemStatus.bought ? tappedBy.where((u) => u != boughtBy) : const [];
   String get nameLower => normalize(name);
+
+  /// This item and [o] as one, or null when they are different things to buy. The server does the same for good in
+  /// together() in functions/src/tidy.ts, and this shows it at once and while offline.
+  Item? plus(Item o) {
+    if (storeId != o.storeId || itemKey(name) != itemKey(o.name) || !sameKind(notes, category, o.notes, o.category)) return null;
+    bool differ(String? a, String? b) => a != null && b != null && a != b;
+    if (differ(linkUrl, o.linkUrl) || differ(photoUrl, o.photoUrl)) return null;
+    final amount = _joined(_parts(qty, ' + '), _parts(o.qty, ' + '), ' + '), note = _joined(_parts(notes, ','), _parts(o.notes, ','), ', ');
+    if ((amount?.length ?? 0) > 40 || (note?.length ?? 0) > 500) return null;
+    return Item._(id, {
+      ..._raw, 'qty': amount, 'notes': note, 'linkUrl': linkUrl ?? o.linkUrl, 'photoUrl': photoUrl ?? o.photoUrl,
+      'askedBy': {...askedBy, ...o.askedBy}.where((u) => u != addedBy).toList(),
+    }, pending || o.pending);
+  }
+
+  /// One entry for each thing to buy. What the server already has comes first, then the oldest.
+  static List<Item> once(Iterable<Item> items) {
+    final out = <Item>[];
+    for (final i in items.toList()..sort((a, b) => a.pending == b.pending ? a.updatedAt.compareTo(b.updatedAt) : a.pending ? 1 : -1)) {
+      final at = i.status == ItemStatus.toBuy ? out.indexWhere((o) => o.status == ItemStatus.toBuy && o.plus(i) != null) : -1;
+      at < 0 ? out.add(i) : out[at] = out[at].plus(i)!;
+    }
+    return out;
+  }
+
   String get details => [qty, notes].where((s) => s != null && s.isNotEmpty).join(' · ');
 }
 

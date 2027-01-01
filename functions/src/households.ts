@@ -361,6 +361,10 @@ async function anonymize(hid: string, uid: string) {
   await swap("homeStock", "lastBoughtBy");
   await swap("activityLogs", "actorUid", { actorName: "Deleted Member" });
   await swap("invitations", "createdBy");
+  for (const f of ["addedBy", "updatedBy", "boughtBy", "dismissedBy"]) await swap("itemMerges", f);
+  for (const col of ["items", "itemMerges"]) for (const d of (await h.collection(col).where("askedBy", "array-contains", uid).get()).docs) {
+    writer.update(d.ref, { askedBy: FieldValue.arrayRemove(uid) });
+  }
   for (const d of (await h.collection("items").where("alsoTappedBy", "array-contains", uid).get()).docs) {
     writer.update(d.ref, { alsoTappedBy: FieldValue.arrayRemove(uid) });
   }

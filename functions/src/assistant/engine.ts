@@ -34,7 +34,7 @@ const key = z.string().min(8).max(200).optional().describe("Unique id for this r
 const write = { idempotencyKey: key };
 const ALL = ["TO_BUY", "NOT_AVAILABLE", "BOUGHT", "NO_LONGER_NEEDED"] as const;
 
-type Row = { id: string; name: string; storeId: string; status: string; category: string; qty?: string | null; notes?: string | null; addedBy: string; boughtBy?: string | null; boughtAt?: Timestamp | null; updatedAt: Timestamp };
+type Row = { id: string; name: string; storeId: string; status: string; category: string; qty?: string | null; notes?: string | null; addedBy: string; askedBy?: string[]; boughtBy?: string | null; boughtAt?: Timestamp | null; updatedAt: Timestamp };
 type Stock = { id: string; name: string; category: string; preferredStoreId: string; lastBoughtBy: string; lastBoughtAt: Timestamp; inStock: boolean };
 
 /** shortcut: a US zone by the first digit of the ZIP code, an hour off near borders and in Hawaii. Store the home's zone if times are ever shown. */
@@ -70,7 +70,7 @@ class Home {
   }
   view = (i: Row) => ({
     id: i.id, name: i.name, store: this.storeName(i.storeId), status: i.status, ...(i.qty ? { qty: i.qty } : {}), ...(i.notes ? { notes: i.notes } : {}),
-    category: i.category, addedBy: this.who(i.addedBy), ...(i.boughtBy ? { boughtBy: this.who(i.boughtBy), boughtAt: this.day(i.boughtAt) } : {}),
+    category: i.category, addedBy: this.who(i.addedBy), ...(i.askedBy?.length ? { alsoAskedBy: i.askedBy.map(this.who) } : {}), ...(i.boughtBy ? { boughtBy: this.who(i.boughtBy), boughtAt: this.day(i.boughtAt) } : {}),
   });
   findStore(name: string, among = this.stores): StoreRow {
     const p = pickStore(name, among);
@@ -118,7 +118,7 @@ const tool = <S extends z.ZodRawShape>(t: Omit<Tool<S>, "input" | "run"> & { inp
 export const TOOLS = {
   add_items: tool({
     title: "Add items", scope: "items:write",
-    description: "Add 1 to 25 items to the family shopping list. Items already on the list or in stock at home come back as warnings and are not added. Ask the person, then call again with forceAdd for those items only. For a dish, add its ingredients, not the dish, with a note such as 'for butter chicken'. Only add things that can be bought: if what they said is garbled or makes no sense, ask them first.",
+    description: "Add 1 to 25 items to the family shopping list. Items already on the list or in stock at home come back as warnings and are not added. Tell the person, ask if they want more, then call again with forceAdd for those items only. On the same shop's list it stays one item, with their name and amount added. Bought items can be added again. For a dish, add its ingredients, not the dish, with a note such as 'for butter chicken'. Only add things that can be bought: if what they said is garbled or makes no sense, ask them first.",
     input: {
       items: z.array(z.strictObject({
         name: z.string().trim().min(2).max(120).refine((n) => n.split(/\s+/).length <= 10, "Use a short product name, and put details in notes. If it isn't clear what to buy, ask the person.").describe("What to buy, such as Paneer. Never the whole sentence"), store: store.optional().describe("Leave out for Any store"), qty: text(40).optional(), notes: text(500).optional().describe("Size, colour, brand"), category: category.optional(),

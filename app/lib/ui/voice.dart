@@ -104,8 +104,8 @@ class _VoiceSheetState extends State<_VoiceSheet> {
   bool _checkable(AppState app) => app.online && _text.text.trim().length >= 3 && _text.text.length <= 1000 && _unchecked != _text.text;
 
   String? _have(AppState app, String name) =>
-      (app.stockFor(name)?.inStock ?? false) ? 'already in stock at home'
-      : app.withStatus(ItemStatus.toBuy).any((i) => i.nameLower == normalize(name)) ? 'already on your list' : null;
+      app.listed(name).firstOrNull != null ? 'already on the list for ${app.storeName(app.listed(name).first.storeId)}'
+      : app.atHome(name) != null ? 'already in stock at home' : null;
 
   @override
   void dispose() {
@@ -129,10 +129,12 @@ class _VoiceSheetState extends State<_VoiceSheet> {
     final dishes = found.map((i) => i.dish).nonNulls.toSet();
     String storeName(_Row i) => _stores[i.name] != null ? app.storeName(_stores[i.name]!) : i.newStore ?? i.likely.firstOrNull?.name ?? app.storeName(i.storeId ?? anyStoreId);
 
-    void add() {
+    Future<void> add() async {
+      final keep = await askWhereListed(context, {for (final i in chosen) i.name: _stores[i.name] ?? (i.newStore != null ? null : i.likely.isEmpty ? i.storeId ?? anyStoreId : i.likely.first.id)});
+      if (keep == null || !context.mounted) return;
       final made = <String, String>{}; // Several items can go to one store that is new to the home.
       String storeOf(_Row i) {
-        if (_stores[i.name] case final id?) return id;
+        if (keep[i.name] ?? _stores[i.name] case final id?) return id;
         if (i.newStore case final name?) return made.putIfAbsent(storeKey(name), () => app.lists!.addCustomStore(name, app.country, app.stores));
         final s = i.likely.firstOrNull;
         if (s == null) return i.storeId ?? anyStoreId;
@@ -141,9 +143,14 @@ class _VoiceSheetState extends State<_VoiceSheet> {
 
       final undo = [
         for (final i in chosen)
-          app.lists!.add(name: i.name, storeId: storeOf(i), category: i.category, qty: i.qty, notes: [?i.notes, if (i.dish != null) 'For ${i.dish}'].join(', ').nullIfEmpty),
+          app.addItem(name: i.name, storeId: storeOf(i), category: i.category, qty: i.qty, notes: [?i.notes, if (i.dish != null) 'For ${i.dish}'].join(', ').nullIfEmpty),
       ];
-      showUndo(context, chosen.length == 1 ? 'Added ${chosen.first.name}' : 'Added ${chosen.length} items', () => [for (final u in undo) u()]);
+      final added = undo.nonNulls.toList(), already = undo.length - added.length;
+      final message = [
+        if (added.isNotEmpty) chosen.length == 1 ? 'Added ${chosen.first.name}' : 'Added ${added.length} ${added.length == 1 ? 'item' : 'items'}',
+        if (already > 0) '${chosen.length == 1 ? '${chosen.first.name} was' : '$already ${already == 1 ? 'was' : 'were'}'} already on the list, so your name was added',
+      ].join('. ');
+      added.isEmpty ? showMessage(context, message) : showUndo(context, message, () => [for (final u in added) u()]);
       Navigator.pop(context);
     }
 

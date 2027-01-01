@@ -39,9 +39,12 @@ class StockTab extends StatelessWidget {
   }
 }
 
-void _restock(BuildContext context, StockEntry s) {
+Future<void> _restock(BuildContext context, StockEntry s) async {
   final app = AppState.read(context);
-  final at = app.store(s.preferredStoreId)?.away ?? false ? anyStoreId : s.preferredStoreId;
+  final usual = app.store(s.preferredStoreId)?.away ?? false ? anyStoreId : s.preferredStoreId;
+  final keep = await askWhereListed(context, {s.name: usual});
+  if (keep == null || !context.mounted) return;
+  final at = keep[s.name] ?? usual;
   showUndo(context, '${s.name} is back on the list for ${app.storeName(at)}', app.lists!.restock(s, at));
 }
 
@@ -112,7 +115,12 @@ class _SearchScreenState extends State<SearchScreen> {
       subtitle: Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 2, children: [Text('${app.storeName(of.storeId)} · $who'), status]),
       trailing: TextButton(onPressed: onAction, child: Text(action)),
     );
-    void addAgain(Item i) => showUndo(context, '${i.name} is back on the list', app.lists!.add(name: i.name, storeId: i.storeId, category: i.category, qty: i.qty, notes: i.notes));
+    Future<void> addAgain(Item i) async {
+      final keep = await askWhereListed(context, {i.name: i.storeId});
+      if (keep == null || !context.mounted) return;
+      final at = keep[i.name] ?? i.storeId;
+      showAdded(context, '${i.name} is back on the list', i.name, at, app.addItem(name: i.name, storeId: at, category: i.category, qty: i.qty, notes: i.notes));
+    }
 
     return Scaffold(
       appBar: AppBar(
@@ -135,7 +143,7 @@ class _SearchScreenState extends State<SearchScreen> {
           EmptyState(icon: Icons.search_off, title: 'No matches', action: "Quick-Add '${tidy(_text.text)}'", onAction: () => openItemSheet(context, name: tidy(_text.text))),
         for (final i in open)
           row(
-            of: i, status: StatusPill(i.status), who: app.nameOf(i.addedBy), action: 'Jump to store',
+            of: i, status: StatusPill(i.status), who: app.namesOf(i.askedBy), action: 'Jump to store',
             onAction: () => Navigator.pushReplacement(context, MaterialPageRoute<void>(builder: (_) => ShopScreen(storeId: i.storeId))),
           ),
         for (final s in stock)

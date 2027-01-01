@@ -23,7 +23,7 @@ class ItemCard extends StatelessWidget {
     final also = item.alsoTappedBy.map(app.nameOf).join(', ');
     final who = switch (item.status) {
       ItemStatus.bought => 'Bought by ${app.nameOf(item.boughtBy)}${also.isEmpty ? '' : ' (also tapped by $also)'} · ${shortDate(item.boughtAt ?? item.updatedAt)}',
-      _ => 'Added by ${app.nameOf(item.addedBy)}',
+      _ => 'Added by ${app.namesOf(item.askedBy)}',
     };
     return Card(
       child: Padding(

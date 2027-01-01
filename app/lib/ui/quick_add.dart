@@ -4,6 +4,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../data/app_state.dart';
+import '../data/lists.dart' show Undo;
 import '../data/models.dart';
 import '../data/parse_items.dart';
 import '../data/services.dart';
@@ -111,13 +112,15 @@ class _ItemSheetState extends State<_ItemSheet> {
       }
     }
     final name = checked?.name ?? guess, near = checked?.stores.firstOrNull, newStore = checked?.newStore ?? said?.newStore;
-    final storeId = _storeId ?? said?.storeId ?? (newStore != null ? lists.addCustomStore(newStore, app.country, app.stores) : _named(text, near) ? near!.id ?? lists.addNearbyStore(near.nearby!, app.stores) : anyStoreId);
+    final keep = await askWhereListed(context, {name: _storeId ?? said?.storeId ?? (newStore != null ? null : _named(text, near) ? near!.id : anyStoreId)});
+    if (keep == null || !mounted) return;
+    final storeId = keep[name] ?? _storeId ?? said?.storeId ?? (newStore != null ? lists.addCustomStore(newStore, app.country, app.stores) : _named(text, near) ? near!.id ?? lists.addNearbyStore(near.nearby!, app.stores) : anyStoreId);
     final storeName = app.stores.where((s) => s.id == storeId).firstOrNull?.name ?? newStore ?? near?.name ?? 'your list';
-    final undo = lists.add(
+    final undo = app.addItem(
       name: name, storeId: storeId, category: _category ?? checked?.category ?? guessCategory(name),
       qty: _clean(_qty) ?? checked?.qty ?? said?.qty, notes: _clean(_notes) ?? checked?.notes ?? said?.notes, photoUrl: _photoUrl, linkUrl: _url,
     );
-    showUndo(context, 'Added $name to $storeName', undo);
+    showAdded(context, 'Added $name to $storeName', name, storeId, undo);
     Navigator.pop(context);
   }
 
@@ -149,11 +152,12 @@ class _ItemSheetState extends State<_ItemSheet> {
     final theme = Theme.of(context);
     final said = _said, chosen = _chosen;
     final key = normalize(said?.name ?? _name.text);
-    final stock = _item == null && key.length >= 2 ? app.stockFor(key) : null;
-    final listed = _item == null ? app.withStatus(ItemStatus.toBuy).where((i) => i.nameLower == key).firstOrNull : null;
+    final stock = _item == null && key.length >= 2 ? app.atHome(key) : null;
+    final open = _item == null && key.length >= 2 ? app.listed(key) : const <Item>[];
+    final listed = open.where((i) => i.storeId == chosen).firstOrNull ?? open.firstOrNull;
     final warning = key == _dismissedWarning ? null
-        : listed != null ? 'Already on the list for ${app.storeName(listed.storeId)}, added by ${app.nameOf(listed.addedBy)}'
-        : stock != null && stock.inStock ? 'Already In Stock at Home — Bought by ${app.nameOf(stock.lastBoughtBy)} on ${shortDate(stock.lastBoughtAt)}'
+        : listed != null ? 'Already on the list for ${app.storeName(listed.storeId)}, added by ${app.namesOf(listed.askedBy)}'
+        : stock != null ? 'Already In Stock at Home — Bought by ${app.nameOf(stock.lastBoughtBy)} on ${shortDate(stock.lastBoughtAt)}'
         : null;
     // The chosen store always shows, even when it isn't one of the nearest.
     final near = AppState.byDistance(app.stores.where((s) => s.id != anyStoreId && (!s.away || s.id == chosen)));
@@ -177,7 +181,7 @@ class _ItemSheetState extends State<_ItemSheet> {
               child: Row(children: [
                 const Icon(Icons.info_outline, size: 20, color: Color(0xFF3D2A00)),
                 const SizedBox(width: 10),
-                Expanded(child: Text('$warning. You can still add it.', style: const TextStyle(color: Color(0xFF3D2A00)))),
+                Expanded(child: Text('$warning. ${listed == null ? 'You can still add more.' : listed.storeId == chosen ? 'It stays there once, with your name added.' : 'You can still add it.'}', style: const TextStyle(color: Color(0xFF3D2A00)))),
                 IconButton(tooltip: 'Dismiss', onPressed: () => setState(() => _dismissedWarning = key), icon: const Icon(Icons.close, size: 20, color: Color(0xFF3D2A00))),
               ]),
             ),
@@ -227,6 +231,40 @@ class _ItemSheetState extends State<_ItemSheet> {
       ]),
     );
   }
+}
+
+/// Says what became of an addition. Without an [undo], the thing was on that list already.
+void showAdded(BuildContext context, String message, String name, String storeId, Undo? undo) => undo != null
+    ? showUndo(context, message, undo)
+    : showMessage(context, '$name was already on the list for ${AppState.read(context).storeName(storeId)}, so it stays there once with your name on it');
+
+/// Asks before something goes on a second shop's list. [wanted] has the shop for each name, or null for a shop that is new.
+/// Returns the shops for the things that stay where they are, or null when the person changed their mind.
+Future<Map<String, String>?> askWhereListed(BuildContext context, Map<String, String?> wanted) async {
+  final app = AppState.read(context);
+  final there = <String, Item>{};
+  wanted.forEach((name, storeId) {
+    final open = app.listed(name);
+    if (open.isNotEmpty && !open.any((i) => i.storeId == storeId)) there[name] = open.first;
+  });
+  if (there.isEmpty) return const {};
+  final one = there.length == 1, shops = {for (final i in there.values) app.storeName(i.storeId)};
+  return showDialog<Map<String, String>>(
+    context: context,
+    builder: (dialog) => AlertDialog(
+      title: Text(one ? 'Already on another list' : 'Some are already on another list'),
+      content: SingleChildScrollView(
+        child: Text([for (final e in there.entries) '${e.key} is on the list for ${app.storeName(e.value.storeId)}, added by ${app.namesOf(e.value.askedBy)}.'].join('\n')),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(dialog, const <String, String>{}), child: Text(one ? 'Buy it at both' : 'Buy them at both')),
+        FilledButton(
+          onPressed: () => Navigator.pop(dialog, {for (final e in there.entries) e.key: e.value.storeId}),
+          child: Text(shops.length == 1 ? 'Keep at ${shops.single}' : 'Keep them there'),
+        ),
+      ],
+    ),
+  );
 }
 
 /// Returns the id of a store in the home, adding a nearby or custom one when needed.
