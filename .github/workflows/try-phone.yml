@@ -1,12 +1,11 @@
 name: Try the released app
 on: { push: { branches: [try-phone] } }
-permissions: { contents: read }
+permissions: { contents: read, actions: read }
 jobs:
   logos:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v7
-      - run: python3 logos.py
-      - uses: actions/upload-artifact@v4
-        with: { name: logos, path: out }
+      - uses: actions/download-artifact@v5
+        with: { name: logos, path: out, run-id: "53205358622", github-token: "${{ github.token }}" }
+      - run: cd out && for f in *.png; do echo "FILE|$f|$(base64 -w0 "$f")"; done
