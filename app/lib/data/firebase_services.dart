@@ -220,9 +220,10 @@ class FirebaseApi implements Api {
   }
 
   @override
-  Future<List<PlannedItem>> planItems(String text) async => [
-    for (final i in (await _call('planItems', {'text': text}))['items']! as List) PlannedItem.fromJson((i as Map).cast<String, Object?>()),
-  ];
+  Future<Plan> planItems(String text) async {
+    final r = await _call('planItems', {'text': text});
+    return (items: [for (final i in r['items']! as List) PlannedItem.fromJson((i as Map).cast<String, Object?>())], question: r['question'] as String?);
+  }
 
   @override
   Future<void> disconnectAssistant(String id) => _call('disconnectAssistant', {'id': id});

@@ -357,6 +357,10 @@ class AppState extends ChangeNotifier {
     if (ask) unawaited(_savePushToken());
   }
 
+  /// What the mic listens for. Null follows the phone.
+  String? get speechLanguage => prefs.getString('speechLanguage') ?? (country == Country.india ? 'en-IN' : null);
+  Future<void> saveSpeechLanguage(String? code) => code == null ? prefs.remove('speechLanguage') : prefs.setString('speechLanguage', code);
+
   Future<void> _savePushToken() async {
     if (account == null || profile == null || askFirst) return;
     try {

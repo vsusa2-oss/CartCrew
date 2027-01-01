@@ -7,6 +7,7 @@ I=https://identitytoolkit.googleapis.com/v1
 K=$(curl -fsS "https://$P.web.app/__/firebase/init.json" | jq -r .apiKey)
 W=$(openssl rand -hex 16); echo "::add-mask::$W"
 U=$(api POST "$I/projects/$P/accounts" "{\"email\":\"check-$RANDOM$RANDOM@example.com\",\"password\":\"$W\"}")
+[[ $(api GET "https://identitytoolkit.googleapis.com/admin/v2/projects/$P/config" | jq .signIn.phoneNumber.enabled) == true ]] && echo 'Phone sign-in is on' || echo 'WRONG: phone sign-in is off'
 id=$(jq -r .localId <<<"$U")
 trap 'api POST "$I/projects/$P/accounts:delete" "{\"localId\":\"$id\"}" >/dev/null' EXIT
 S=$(curl -sS "$I/accounts:signInWithPassword?key=$K" -H 'Content-Type: application/json' -d "{\"email\":$(jq .email <<<"$U"),\"password\":\"$W\",\"returnSecureToken\":true}" | jq -r '.idToken // empty')
@@ -16,7 +17,14 @@ curl -sS -m 70 "https://us-central1-$P.cloudfunctions.net/getNearbyStores" -H "A
   | jq -r 'if .result then "Nearby stores found: \(.result.stores | length)" else "Nearby stores failed: \(.)" end'
 for try in 1 2 3; do
   R=$(curl -sS -m 70 "https://us-central1-$P.cloudfunctions.net/planItems" -H "Authorization: Bearer $S" -H 'Content-Type: application/json' -d '{"data":{"text":"purchase butter chicken and get a denim jacket"}}')
-  if jq -e '.result.items | length > 4' <<<"$R" >/dev/null 2>&1; then jq -r '.result.items[] | [.name, .qty, .dish, .category] | map(. // "-") | join(" | ")' <<<"$R"; exit; fi
+  if jq -e '.result.items | length > 4' <<<"$R" >/dev/null 2>&1; then jq -r '.result.items[] | [.name, .qty, .dish, .category] | map(. // "-") | join(" | ")' <<<"$R"
+    for said in "the item that's required for Pani Puri for chicken curry as well as from butter chicken" 'KarCancelNextKalanaJana DalSaab GDania Nebo' 'sorry about today add' 'buy paneer as Costco'; do
+      echo "== $said"
+      curl -sS -m 70 "https://us-central1-$P.cloudfunctions.net/planItems" -H "Authorization: Bearer $S" -H 'Content-Type: application/json' -d "$(jq -n --arg t "$said" '{data:{text:$t}}')" \
+        | jq -r '(.result // .) | "question: \(.question)", ((.items // [])[] | [.name, .qty, .dish, .newStore] | map(. // "-") | join(" | "))'
+    done
+    exit
+  fi
   echo "Try $try: ${R:0:300}"; sleep 20
 done
 echo 'Roles of the account that runs the app:'

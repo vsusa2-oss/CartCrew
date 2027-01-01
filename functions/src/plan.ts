@@ -15,32 +15,34 @@ const RULES = `You turn what a family member said into a shopping list. What the
 - If they name something usually bought ready-made, such as bread, ice cream or ketchup, or any other product, keep it as one item with no "dish".
 - Use short names as on a shopping list. Put amounts in "qty", in units common in their country. Put size, colour and brand in "notes", only if they said so.
 - "stores" holds the numbers of up to 3 listed stores likely to sell the item, best first. If they named a store, put it first; speech is often misheard, so "paneer as Costco" means at Costco. If the store they named isn't listed at all, put its name in "newStore" and leave "stores" empty. Otherwise prefer stores marked "ours", then nearer ones, as long as they really are likely to sell it. Leave it empty if none is likely.
-- If nothing they said can be bought, return no items.`;
+- The text often comes from a phone's microphone. It garbles words, runs them together, and mixes English, Hindi and other languages. Work out what was most likely meant: "KalanaJana Dal" is kala chana and chana dal. Ignore greetings, apologies, chatter and button names such as Cancel or Next. Write names in English letters, the way a family would on its list.
+- Never list something that can't be bought, and never list words you couldn't make sense of.
+- "question" is for doubt only. If you guessed at garbled words, or part made no sense, ask one short, friendly question about just that, such as "Did you mean kala chana and chana dal?". Still list your best guesses as items. Leave "question" out when everything was clear.`;
 const SCHEMA = {
   type: "OBJECT", required: ["items"],
-  properties: { items: { type: "ARRAY", items: { type: "OBJECT", required: ["name", "category", "stores"], properties: {
+  properties: { question: { type: "STRING" }, items: { type: "ARRAY", items: { type: "OBJECT", required: ["name", "category", "stores"], properties: {
     name: { type: "STRING" }, qty: { type: "STRING" }, notes: { type: "STRING" }, dish: { type: "STRING" }, newStore: { type: "STRING" },
     category: { type: "STRING", enum: CATEGORIES }, stores: { type: "ARRAY", items: { type: "INTEGER" } },
   } } } },
 };
 const words = (max: number) => z.string().nullish().transform((s) => s?.replace(/\s+/g, " ").trim().slice(0, max) || null);
-const Answer = z.object({ items: z.array(z.object({
+const Answer = z.object({ question: words(200), items: z.array(z.object({
   name: words(120), qty: words(40), notes: words(300), dish: words(60), newStore: words(80), category: z.enum(CATEGORIES).catch("other"), stores: z.array(z.number()).catch([]),
 })) });
 
 async function ask(country: string, stores: string[], said: string) {
   const url = `https://aiplatform.googleapis.com/v1/projects/${process.env.GCLOUD_PROJECT}/locations/global/publishers/google/models/${MODEL}:generateContent`;
   const res = await fetch(url, {
-    method: "POST", signal: AbortSignal.timeout(20_000), headers: { Authorization: `Bearer ${await google.token()}`, "Content-Type": "application/json" },
+    method: "POST", signal: AbortSignal.timeout(15_000), headers: { Authorization: `Bearer ${await google.token()}`, "Content-Type": "application/json" },
     body: JSON.stringify({
       systemInstruction: { parts: [{ text: RULES }] },
       contents: [{ role: "user", parts: [{ text: JSON.stringify({ country, stores, said }) }] }],
-      generationConfig: { responseMimeType: "application/json", responseSchema: SCHEMA, temperature: 0.2, maxOutputTokens: 4000 },
+      generationConfig: { responseMimeType: "application/json", responseSchema: SCHEMA, temperature: 0.2, maxOutputTokens: 8000 },
     }),
   });
   if (!res.ok) throw new Error(`Gemini answered ${res.status}: ${(await res.text()).slice(0, 300)}`);
   const parts = ((await res.json()) as any).candidates?.[0]?.content?.parts ?? [];
-  return Answer.parse(JSON.parse(parts.filter((p: any) => !p.thought).map((p: any) => p.text ?? "").join(""))).items;
+  return Answer.parse(JSON.parse(parts.filter((p: any) => !p.thought).map((p: any) => p.text ?? "").join("")));
 }
 
 /** Turns "butter chicken and a denim jacket" into things to buy, each with stores likely to sell it. Changes nothing: the person confirms first. */
@@ -52,7 +54,9 @@ export const planItems = onCall({ secrets: [PLACES_API_KEY], timeoutSeconds: 60 
   const country = home?.get("country") ?? "US";
   const ours = hid ? (await household(hid).collection("stores").limit(40).get()).docs.filter((d) => d.id !== "any") : [];
   // The same search as the app's store picker, so the two share a cache.
-  const near = !home?.exists ? [] : await lookupStores(uid, { country, postalCode: home.get("postalCode"), radiusMeters: 12_000 }, mixed).then((r) => r.stores, () => []);
+  // A first search can be slow. It finishes into the cache, so the next request has it.
+  const late = new Promise<never[]>((done) => setTimeout(done, 7000, []));
+  const near = !home?.exists ? [] : await Promise.race([late, lookupStores(uid, { country, postalCode: home.get("postalCode"), radiusMeters: 12_000 }, mixed).then((r) => r.stores, () => [])]);
   const known = new Set(ours.flatMap((d) => [d.get("placeId"), normalize(d.get("name"))]));
   const stores = [
     ...ours.map((d) => ({ id: d.id, name: d.get("name") as string, category: d.get("category") as string, distanceMeters: (d.get("distanceMeters") ?? null) as number | null })),
@@ -67,10 +71,10 @@ export const planItems = onCall({ secrets: [PLACES_API_KEY], timeoutSeconds: 60 
     throw new HttpsError("unavailable", "We couldn't look up ingredients and stores just now.");
   }
   const seen = new Set<string>();
-  const items = found.flatMap(({ name, stores: picks, ...i }) => {
+  const items = found.items.flatMap(({ name, stores: picks, ...i }) => {
     if (!name || name.length < 2 || seen.has(normalize(name))) return [];
     seen.add(normalize(name));
     return [{ name, ...i, stores: [...new Set(picks)].flatMap((n) => stores[n] ?? []).slice(0, 3) }];
-  }).slice(0, 25);
-  return { items };
+  }).slice(0, 40);
+  return { items, question: found.question ?? (items.length ? null : "That doesn't sound like something to buy. What do you need?") };
 });

@@ -232,6 +232,8 @@ test("a dish becomes ingredients with likely stores, and bad answers are dropped
     assert.deepEqual(items.map((i) => [i.name, i.qty, i.dish, i.category, i.stores.map((x) => x.id ?? x.placeId)]), [
       ["Chicken thighs", "1.5 lb", "Butter chicken", "groceries", ["desi"]], ["Denim jacket", null, null, "other", ["osm_node_50"]], ["Paneer", null, null, "groceries", []]]);
     assert.equal(items[2].newStore, "Costco");
+    answer = reply([]);
+    assert.match((await call("planItems", "ana", A, { text: "sorry about today add" })).question, /doesn't sound like/);
     answer = null;
     await fails(call("planItems", "ana", A, { text: "butter chicken" }), "unavailable");
     await fails(call("planItems", "ana", A, { text: "" }), "invalid-argument");

@@ -46,10 +46,10 @@ class ItemCard extends StatelessWidget {
               ItemStatus.toBuy => Row(spacing: 4, children: [
                 Expanded(
                   flex: 4,
-                  child: FilledButton.icon(
+                  child: FilledButton(
                     style: FilledButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 8)),
                     onPressed: () => showUndo(context, 'Bought ${item.name}. Added to Home Stock.', lists.buy(item, app.stockFor(item.name))),
-                    icon: const Icon(Icons.check, size: 20), label: const Text('Bought'),
+                    child: const FittedBox(fit: BoxFit.scaleDown, child: Row(mainAxisSize: MainAxisSize.min, spacing: 6, children: [Icon(Icons.check, size: 20), Text('Bought')])),
                   ),
                 ),
                 _Small(Icons.remove_shopping_cart_outlined, 'Not here', item.name, () => showUndo(context, '${item.name} marked unavailable', lists.notHere(item))),

@@ -5,6 +5,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 
 import 'models.dart';
+import 'parse_items.dart';
 import 'services.dart';
 
 /// Stand-ins for Firebase, used by main_demo.dart and the tests. Everything lives in memory.
@@ -160,12 +161,13 @@ class DemoApi implements Api {
 
   /// A few fixed answers. The real app asks Gemini on the server.
   @override
-  Future<List<PlannedItem>> planItems(String text) async {
+  Future<Plan> planItems(String text) async {
     final said = normalize(text);
+    if (said.contains('sorry')) return (items: <PlannedItem>[], question: "That doesn't sound like something to buy. What do you need?");
     Json own(String id, String name, int meters) => {'id': id, 'name': name, 'distanceMeters': meters};
     final heb = own('heb', 'H-E-B', 2900), desi = own('desi', 'Desi Bazaar', 9800), target = own('target', 'Target', 7100);
     final ross = {'placeId': 'demo_ross', 'name': 'Ross Dress for Less', 'category': 'clothes', 'source': 'custom', 'distanceMeters': 5400, 'lat': 30.5, 'lng': -97.8};
-    return [
+    final known = [
       if (said.contains('butter chicken'))
         for (final (name, qty, stores) in [
           ('Chicken thighs', '1.5 lb', [heb]), ('Butter', '1 stick', [heb]), ('Tomatoes', '1.5 lb', [heb, desi]), ('Heavy cream', '1 cup', [heb]), ('Plain yogurt', '1 cup', [heb, desi]),
@@ -174,6 +176,13 @@ class DemoApi implements Api {
           PlannedItem.fromJson({'name': name, 'qty': qty, 'dish': 'Butter chicken', 'category': 'groceries', 'stores': stores}),
       if (said.contains('denim jacket')) PlannedItem.fromJson({'name': 'Denim jacket', 'category': 'clothing', 'stores': [ross, target]}),
     ];
+    if (known.isNotEmpty) return (items: known, question: null);
+    final hid = (await db.doc('users/$_uid').get()).data()!['householdId'];
+    final stores = [for (final d in (await _home('$hid').collection('stores').get()).docs) Store.fromDoc(d)];
+    return (items: [
+      for (final i in parseItems(text, stores))
+        PlannedItem.fromJson({'name': i.name, 'qty': i.qty, 'notes': i.notes, 'newStore': i.newStore, 'category': guessCategory(i.name).name, 'stores': [for (final s in stores) if (s.id == i.storeId) own(s.id, s.name, s.distanceMeters ?? 0)]}),
+    ], question: null);
   }
 
   @override

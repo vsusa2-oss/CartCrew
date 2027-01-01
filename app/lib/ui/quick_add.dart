@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -45,6 +47,8 @@ class _ItemSheetState extends State<_ItemSheet> {
   late Category? _category = _item?.category;
   late String? _photoUrl = _item?.photoUrl;
   String? _dismissedWarning;
+  bool _checking = false;
+  ({String message, bool list})? _doubt;
 
   @override
   void dispose() {
@@ -65,18 +69,8 @@ class _ItemSheetState extends State<_ItemSheet> {
 
   void _save() {
     final app = AppState.read(context), lists = app.lists!, item = _item;
-    final said = _said, name = said?.name ?? tidy(_name.text);
-    if (item == null) {
-      final storeId = _chosen ?? lists.addCustomStore(said!.newStore!);
-      final storeName = _chosen == null ? said!.newStore! : app.storeName(storeId);
-      final undo = lists.add(
-        name: name, storeId: storeId, category: _category ?? guessCategory(name),
-        qty: _clean(_qty) ?? said?.qty, notes: _clean(_notes) ?? said?.notes, photoUrl: _photoUrl, linkUrl: _url,
-      );
-      showUndo(context, 'Added $name to $storeName', undo);
-      Navigator.pop(context);
-      return;
-    }
+    final name = tidy(_name.text);
+    if (item == null) return unawaited(_add());
     lists.edit(item, {
       if (name != item.name) ...{'name': name, 'nameLower': normalize(name)},
       if (_storeId != item.storeId) 'storeId': _storeId,
@@ -87,6 +81,53 @@ class _ItemSheetState extends State<_ItemSheet> {
       if (_photoUrl != item.photoUrl) 'photoUrl': _photoUrl,
     });
     Navigator.pop(context);
+  }
+
+  /// Anything the home hasn't bought before, or that isn't a plain known word, is checked first.
+  Future<void> _add() async {
+    final app = AppState.read(context), lists = app.lists!, text = tidy(_name.text), said = _said, guess = said?.name ?? text;
+    final known = app.stockFor(guess) != null || app.items.any((i) => i.nameLower == normalize(guess)) || (!guess.contains(' ') && guessCategory(guess) != Category.other);
+    PlannedItem? checked;
+    if (app.online && !known && _doubt == null) {
+      setState(() => _checking = true);
+      Plan? plan;
+      try {
+        plan = await app.api.planItems(text).timeout(const Duration(seconds: 20));
+      } catch (_) {
+        // Checking is a help, never a reason to lose what someone typed.
+      }
+      if (!mounted) return;
+      setState(() => _checking = false);
+      if (tidy(_name.text) != text) return;
+      if (plan != null) {
+        final dish = plan.items.map((i) => i.dish).nonNulls.firstOrNull;
+        if (plan.question != null || plan.items.length != 1 || dish != null) {
+          return setState(() => _doubt = (
+            message: plan!.question ?? (dish == null ? 'This sounds like ${plan.items.length} things, not one.' : '$dish is a dish. Do you want its ingredients?'),
+            list: plan.items.isNotEmpty,
+          ));
+        }
+        checked = plan.items.single;
+      }
+    }
+    final name = checked?.name ?? guess, near = checked?.stores.firstOrNull, newStore = checked?.newStore ?? said?.newStore;
+    final storeId = _storeId ?? said?.storeId ?? (newStore != null ? lists.addCustomStore(newStore) : _named(text, near) ? near!.id ?? lists.addNearbyStore(near.nearby!, app.stores) : anyStoreId);
+    final storeName = app.stores.where((s) => s.id == storeId).firstOrNull?.name ?? newStore ?? near?.name ?? 'your list';
+    final undo = lists.add(
+      name: name, storeId: storeId, category: _category ?? checked?.category ?? guessCategory(name),
+      qty: _clean(_qty) ?? checked?.qty ?? said?.qty, notes: _clean(_notes) ?? checked?.notes ?? said?.notes, photoUrl: _photoUrl, linkUrl: _url,
+    );
+    showUndo(context, 'Added $name to $storeName', undo);
+    Navigator.pop(context);
+  }
+
+  /// A likely store is only a guess here, so it is used by itself only when the person said its name.
+  bool _named(String text, LikelyStore? s) => s != null && normalize(text).contains(normalize(s.name));
+
+  void _openList() {
+    final nav = Navigator.of(context);
+    nav.pop();
+    openVoiceSheet(nav.context, text: _name.text);
   }
 
   Future<void> _photo() async {
@@ -124,8 +165,8 @@ class _ItemSheetState extends State<_ItemSheet> {
         Text(_item == null ? 'Add an item' : 'Edit item', style: theme.textTheme.titleLarge),
         TextField(
           controller: _name, autofocus: _item == null, maxLength: 120, textCapitalization: TextCapitalization.sentences,
-          decoration: const InputDecoration(labelText: 'What do you need?', hintText: 'toilet paper, blue tie size M…', counterText: ''),
-          onChanged: (_) => setState(() {}),
+          decoration: const InputDecoration(labelText: 'What do you need?', hintText: 'toilet paper, paneer at Costco…', counterText: ''),
+          onChanged: (_) => setState(() => _doubt = null),
         ),
         if (warning != null)
           Semantics(
@@ -146,11 +187,7 @@ class _ItemSheetState extends State<_ItemSheet> {
             alignment: AlignmentDirectional.centerStart,
             child: TextButton.icon(
               icon: const Icon(Icons.auto_awesome_outlined, size: 18), label: const Text('Find ingredients and stores'),
-              onPressed: () {
-                final nav = Navigator.of(context);
-                nav.pop();
-                openVoiceSheet(nav.context, text: _name.text);
-              },
+              onPressed: _openList,
             ),
           ),
         Text('Which store?', style: theme.textTheme.labelLarge),
@@ -181,7 +218,12 @@ class _ItemSheetState extends State<_ItemSheet> {
             ]),
           ],
         ),
-        FilledButton(onPressed: _ready ? _save : null, child: Text(_item == null ? 'Add to list' : 'Save')),
+        if (_doubt case final doubt?) ...[
+          Semantics(liveRegion: true, child: Text(doubt.message, style: theme.textTheme.titleMedium)),
+          if (doubt.list) FilledButton(onPressed: _openList, child: const Text('Show me the list')),
+          OutlinedButton(onPressed: _ready ? _save : null, child: Text('Add "${tidy(_name.text)}" as it is')),
+        ] else
+          FilledButton(onPressed: _ready && !_checking ? _save : null, child: Text(_checking ? 'Checking…' : _item == null ? 'Add to list' : 'Save')),
       ]),
     );
   }

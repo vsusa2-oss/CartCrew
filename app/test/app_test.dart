@@ -104,6 +104,7 @@ void main() {
     expect(parse('add milk to cartcrew.'), ['Milk']);
     await tap(t, find.byTooltip('Add by voice'));
     await t.enterText(find.widgetWithText(TextField, 'Your list'), 'butter and jam at costco');
+    await t.pump(const Duration(seconds: 2));
     await t.pumpAndSettle();
     await tap(t, find.text('Add 2 items'));
     expect([named('Butter').storeId, named('Jam').storeId], ['any', 'costco']);
@@ -217,6 +218,29 @@ void main() {
     expect(find.text('Added eggs to Costco'), findsOneWidget);
     await tap(t, find.text('Undo'));
     expect(app.withStatus(ItemStatus.toBuy).where((i) => i.nameLower == 'eggs'), isEmpty);
+  });
+
+  testWidgets('words that are not shopping are questioned, not added', (t) async {
+    await open(t);
+    final before = app.items.length;
+    await tap(t, find.byTooltip('Add by voice'));
+    await t.enterText(find.widgetWithText(TextField, 'Your list'), 'Sorry about today add');
+    await t.pumpAndSettle();
+    expect(find.text('Add to list'), findsNothing);
+    await tap(t, find.text('Check my list'));
+    expect(find.textContaining("doesn't sound like something to buy"), findsOneWidget);
+    expect(t.widget<FilledButton>(find.widgetWithText(FilledButton, 'Add to list')).onPressed, isNull);
+    await t.tapAt(const Offset(10, 10));
+    await t.pumpAndSettle();
+    await tap(t, find.text('Add item'));
+    await t.enterText(find.byType(TextField).first, 'Butter chicken');
+    await t.pumpAndSettle();
+    await tap(t, find.widgetWithText(ChoiceChip, 'Any store'));
+    await tap(t, find.text('Add to list'));
+    expect(find.text('Butter chicken is a dish. Do you want its ingredients?'), findsOneWidget);
+    expect(app.items.length, before);
+    await tap(t, find.text('Add "Butter chicken" as it is'));
+    expect(named('Butter chicken').storeId, 'any');
   });
 
   testWidgets('a store named in the item is understood', (t) async {

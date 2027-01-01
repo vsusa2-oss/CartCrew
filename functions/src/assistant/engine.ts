@@ -107,10 +107,10 @@ const tool = <S extends z.ZodRawShape>(t: Omit<Tool<S>, "input" | "run"> & { inp
 export const TOOLS = {
   add_items: tool({
     title: "Add items", scope: "items:write",
-    description: "Add 1 to 25 items to the family shopping list. Items already on the list or in stock at home come back as warnings and are not added. Ask the person, then call again with forceAdd for those items only. For a dish, add its ingredients, not the dish, with a note such as 'for butter chicken'.",
+    description: "Add 1 to 25 items to the family shopping list. Items already on the list or in stock at home come back as warnings and are not added. Ask the person, then call again with forceAdd for those items only. For a dish, add its ingredients, not the dish, with a note such as 'for butter chicken'. Only add things that can be bought: if what they said is garbled or makes no sense, ask them first.",
     input: {
       items: z.array(z.strictObject({
-        name: z.string().trim().min(2).max(120), store: store.optional().describe("Leave out for Any store"), qty: text(40).optional(), notes: text(500).optional().describe("Size, colour, brand"), category: category.optional(),
+        name: z.string().trim().min(2).max(120).refine((n) => n.split(/\s+/).length <= 10, "Use a short product name, and put details in notes. If it isn't clear what to buy, ask the person.").describe("What to buy, such as Paneer. Never the whole sentence"), store: store.optional().describe("Leave out for Any store"), qty: text(40).optional(), notes: text(500).optional().describe("Size, colour, brand"), category: category.optional(),
       })).min(1).max(25),
       forceAdd: z.boolean().default(false), createMissingStores: z.boolean().default(false).describe("Create a store the home doesn't have yet. Ask the person first."), ...write,
     },

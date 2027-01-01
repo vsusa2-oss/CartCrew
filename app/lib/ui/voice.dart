@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:material_ui/material_ui.dart';
 import 'package:speech_to_text/speech_to_text.dart';
 
@@ -28,11 +29,11 @@ class _VoiceSheetState extends State<_VoiceSheet> {
   late final _text = TextEditingController(text: widget.text);
   final _speech = SpeechToText();
   bool _listening = false, _looking = false;
-  String? _problem, _note;
+  String? _problem, _note, _unchecked;
   Timer? _pause;
 
   /// The server's answer, and the exact text it answers. Other text falls back to what the phone can work out.
-  ({String text, List<PlannedItem> items})? _plan;
+  ({String text, Plan plan})? _plan;
   final _left = <String>{};
   final _stores = <String, String>{};
 
@@ -53,7 +54,8 @@ class _VoiceSheetState extends State<_VoiceSheet> {
       if (!mounted) return;
       if (!ok) return setState(() => _problem = "The mic isn't available. Type or paste your list instead.");
       setState(() => _problem = null);
-      await _speech.listen(onResult: (r) {
+      // Browsers report a long sentence in pieces that the plugin glues together without spaces, so there it listens for one phrase at a time.
+      await _speech.listen(listenOptions: SpeechListenOptions(partialResults: !kIsWeb, localeId: AppState.read(context).speechLanguage), onResult: (r) {
         if (!mounted || r.recognizedWords == _text.text) return;
         _text.text = r.recognizedWords;
         _changed();
@@ -74,12 +76,12 @@ class _VoiceSheetState extends State<_VoiceSheet> {
     _pause?.cancel();
     if (!mounted) return;
     final app = AppState.read(context), asked = _text.text;
-    if (!app.online || asked.trim().length < 3 || asked.length > 1000 || _plan?.text == asked) return;
+    if (!_checkable(app) || _plan?.text == asked) return;
     setState(() => _looking = true);
-    List<PlannedItem>? items;
+    Plan? plan;
     String? note;
     try {
-      items = await app.api.planItems(asked);
+      plan = await app.api.planItems(asked);
     } on AppError catch (e) {
       note = '${e.message} You can still add what you wrote.';
     }
@@ -87,14 +89,19 @@ class _VoiceSheetState extends State<_VoiceSheet> {
     setState(() {
       _looking = false;
       _note = note;
-      if (items == null || items.isEmpty) return;
-      _plan = (text: asked, items: items);
+      if (plan == null) {
+        _unchecked = asked;
+        return;
+      }
+      _plan = (text: asked, plan: plan);
       _left.clear();
       _stores.clear();
       // For a dish, leave out what the home already has or is already going to buy.
-      _left.addAll([for (final i in items) if (i.dish != null && _have(app, i.name) != null) i.name]);
+      _left.addAll([for (final i in plan.items) if (i.dish != null && _have(app, i.name) != null) i.name]);
     });
   }
+
+  bool _checkable(AppState app) => app.online && _text.text.trim().length >= 3 && _text.text.length <= 1000 && _unchecked != _text.text;
 
   String? _have(AppState app, String name) =>
       (app.stockFor(name)?.inStock ?? false) ? 'already in stock at home'
@@ -114,8 +121,10 @@ class _VoiceSheetState extends State<_VoiceSheet> {
     final theme = Theme.of(context);
     final planned = _plan?.text == _text.text;
     final List<_Row> found = planned
-        ? [for (final i in _plan!.items) (name: i.name, qty: i.qty, notes: i.notes, dish: i.dish, category: i.category, storeId: null, newStore: i.newStore, likely: i.stores)]
+        ? [for (final i in _plan!.plan.items) (name: i.name, qty: i.qty, notes: i.notes, dish: i.dish, category: i.category, storeId: null, newStore: i.newStore, likely: i.stores)]
         : [for (final i in parseItems(_text.text, app.stores)) (name: i.name, qty: i.qty, notes: i.notes, dish: null, category: guessCategory(i.name), storeId: i.storeId, newStore: i.newStore, likely: const <LikelyStore>[])];
+    final waiting = !planned && _checkable(app);
+    final question = planned ? _plan!.plan.question : null;
     final chosen = found.where((i) => !_left.contains(i.name)).toList();
     final dishes = found.map((i) => i.dish).nonNulls.toSet();
     String storeName(_Row i) => _stores[i.name] != null ? app.storeName(_stores[i.name]!) : i.newStore ?? i.likely.firstOrNull?.name ?? app.storeName(i.storeId ?? anyStoreId);
@@ -149,16 +158,35 @@ class _VoiceSheetState extends State<_VoiceSheet> {
             onPressed: _listen, icon: Icon(_listening ? Icons.stop : Icons.mic),
           ),
         ),
-        Text(_problem ?? (_listening ? 'Listening…' : 'Try "butter chicken", "denim jacket" or "eggs at HEB"'), textAlign: TextAlign.center),
+        Text(_problem ?? (_listening ? 'Listening… pause when you are done' : 'Try "butter chicken", "denim jacket" or "eggs at HEB"'), textAlign: TextAlign.center),
+        DropdownButtonFormField<String?>(
+          initialValue: app.speechLanguage, decoration: const InputDecoration(labelText: 'I speak'),
+          items: const [
+            DropdownMenuItem(value: null, child: Text("My phone's language")), DropdownMenuItem(value: 'en-US', child: Text('English (US)')), DropdownMenuItem(value: 'en-GB', child: Text('English (UK)')),
+            DropdownMenuItem(value: 'en-IN', child: Text('English (India)')), DropdownMenuItem(value: 'hi-IN', child: Text('हिन्दी (Hindi)')),
+          ],
+          onChanged: app.saveSpeechLanguage,
+        ),
         TextField(controller: _text, minLines: 2, maxLines: 6, maxLength: 3000, decoration: const InputDecoration(labelText: 'Your list', counterText: '', alignLabelWithHint: true), onChanged: (_) => _changed()),
         if (_looking) Semantics(liveRegion: true, child: const Column(spacing: 8, children: [LinearProgressIndicator(), Text('Finding ingredients and likely stores…')])),
         if (_note != null) Semantics(liveRegion: true, child: Text(_note!)),
-        if (found.isNotEmpty)
+        if (question != null)
+          Semantics(
+            liveRegion: true,
+            child: Container(
+              padding: const EdgeInsets.all(14), decoration: BoxDecoration(color: theme.colorScheme.secondaryContainer, borderRadius: BorderRadius.circular(12)),
+              child: Row(spacing: 10, children: [
+                Icon(Icons.help_outline, color: theme.colorScheme.onSecondaryContainer),
+                Expanded(child: Text(question, style: theme.textTheme.bodyLarge?.copyWith(color: theme.colorScheme.onSecondaryContainer))),
+              ]),
+            ),
+          ),
+        if (found.isNotEmpty && !waiting)
           Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(dishes.isEmpty ? 'Check before adding' : 'To make ${dishes.join(' and ')}', style: theme.textTheme.titleMedium),
             if (planned) Text('Untick what you have. Stores are our best guess, not live stock.', style: theme.textTheme.bodySmall),
           ]),
-        for (final i in found)
+        for (final i in waiting ? const <_Row>[] : found)
           CheckboxListTile(
             contentPadding: EdgeInsets.zero, controlAffinity: ListTileControlAffinity.leading, value: !_left.contains(i.name),
             onChanged: (v) => setState(() => v! ? _left.remove(i.name) : _left.add(i.name)),
@@ -179,7 +207,10 @@ class _VoiceSheetState extends State<_VoiceSheet> {
             ),
           ),
         if (found.any((i) => i.likely.any((s) => s.nearby?.source == 'osm'))) Text('Store data © OpenStreetMap contributors', style: theme.textTheme.bodySmall),
-        FilledButton(onPressed: chosen.isEmpty ? null : add, child: Text(chosen.length < 2 ? 'Add to list' : 'Add ${chosen.length} items')),
+        if (waiting)
+          FilledButton(onPressed: _looking ? null : _lookUp, child: Text(_looking ? 'Checking…' : 'Check my list'))
+        else
+          FilledButton(onPressed: chosen.isEmpty ? null : add, child: Text(chosen.length < 2 ? 'Add to list' : 'Add ${chosen.length} items')),
       ]),
     );
   }

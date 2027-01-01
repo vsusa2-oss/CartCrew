@@ -34,6 +34,7 @@ abstract interface class AuthService {
   Future<void> signOut();
 }
 
+typedef Plan = ({List<PlannedItem> items, String? question});
 typedef SentInvite = ({String id, String joinUrl, String code, bool smsSent});
 typedef FoundInvite = ({String inviteId, String householdId, String householdName, bool isAdmin});
 
@@ -48,8 +49,8 @@ abstract interface class Api {
   Future<void> manageMember(String hid, String uid, String action);
   Future<void> deleteAccount();
   Future<List<NearbyStore>> nearbyStores({required Country country, String? postalCode, double? lat, double? lng});
-  /// Turns a dish into ingredients and finds likely stores. Nothing is added until the person agrees.
-  Future<List<PlannedItem>> planItems(String text);
+  /// Turns a dish into ingredients, finds likely stores, and asks about what made no sense. Nothing is added until the person agrees.
+  Future<Plan> planItems(String text);
   Future<void> disconnectAssistant(String id);
   Future<String> uploadPhoto(Uint8List bytes);
 }
