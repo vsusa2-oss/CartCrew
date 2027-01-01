@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:cartcrew/app.dart';
 import 'package:cartcrew/data/app_state.dart';
@@ -8,6 +9,7 @@ import 'package:cartcrew/data/models.dart';
 import 'package:cartcrew/data/parse_items.dart';
 import 'package:cartcrew/ui/phone_field.dart';
 import 'package:cartcrew/ui/sign_in.dart';
+import 'package:cartcrew/ui/store_badge.dart';
 import 'package:cloud_firestore/cloud_firestore.dart' show Blob;
 import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:flutter/services.dart';
@@ -101,6 +103,9 @@ void main() {
     expect(parse('Add blue tie size M for Target'), ['Blue tie|size M|Target']);
     expect(parse('- 2 gallons of milk\n* **Bread**\n3. paracetamol for cvs'), ['Milk|2 gallons', 'Bread', 'Paracetamol|CVS Pharmacy']);
     expect(parse('Buy paneer at Costco'), ['Paneer|Costco']);
+    expect(parse('2 packets of Maggi, 500 grams paneer, 1/2 kg onions, 3 tins tomatoes, a loaf of bread, two kilos of rice, 6 eggs, a can opener'), [
+      'Maggi|2 packets', 'Paneer|500 grams', 'Onions|1/2 kg', 'Tomatoes|3 tins', 'Bread|a loaf', 'Rice|two kilos', 'Eggs|6', 'A can opener',
+    ]);
     expect(parse('buy paneer at trader joe\'s'), ['Paneer|new Trader joe\'s']);
     expect(parse('milk at home'), ['Milk|at home']);
     expect(parse('candles for the party'), ['Candles|for the party']);
@@ -217,16 +222,30 @@ void main() {
     expect(app.items.any((i) => i.name == 'Milk' || i.name == 'Tomatoes'), isFalse);
   });
 
+  test('a store gets its own logo, and only its own', () {
+    String? logo(String name) => logoFor(name)?.split('/').last;
+    for (final (name, file) in [
+      ('Costco Wholesale', 'costco'), ('H-E-B plus!', 'heb'), ('HEB', 'heb'), ('Trader Joe’s', 'traderjoes'), ('The Home Depot', 'homedepot'),
+      ('Wal-Mart', 'walmart'), ('M&S Simply Food', 'marksandspencer'), ('B&Q', 'bq'),
+    ]) {
+      expect(logo(name), '$file.png');
+      expect(File('assets/logos/$file.png').existsSync(), isTrue);
+    }
+    for (final name in ['Hebron Market', 'Next Door Deli', 'Aldine Foods', 'Max Medical', 'DMart', '']) {
+      expect(logo(name), isNull, reason: name);
+    }
+  });
+
   testWidgets('a generic picture shows for an item, and an icon until then', (t) async {
     await open(t);
     await tap(t, find.textContaining('H-E-B ·'));
     expect(find.byIcon(Icons.local_grocery_store_outlined), findsWidgets);
     final dot = base64Decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==');
-    await db.doc('pictures/${stockIdFor('Rye bread')}').set({'bytes': Blob(dot), 'credit': 'https://en.wikipedia.org/wiki/File:X.jpg'});
+    await db.doc('pictures/${stockIdFor('Rye bread')}').set({'bytes': Blob(dot), 'version': 3});
     app.lists!.add(name: 'Rye bread', storeId: 'heb', category: Category.groceries);
     await t.pumpAndSettle();
     await tap(t, find.bySemanticsLabel('Picture of Rye bread'));
-    expect(find.text('Photo credit'), findsOneWidget);
+    expect(find.textContaining('made by AI'), findsOneWidget);
   });
 
   testWidgets('not here, then move to another store', (t) async {

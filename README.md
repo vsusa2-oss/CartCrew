@@ -42,7 +42,7 @@ CartCrew is a test version for now. Please read [Your information](#your-informa
 
 **What leaves CartCrew**
 - What you say or type to look up items goes to Gemini on Google Cloud, without your name, phone number or address.
-- Item names go to Gemini to find a generic picture. CartCrew's server then asks Wikipedia for the photo, so your phone never does.
+- Item names go to Gemini, which makes a generic picture of the thing. Your name, phone number and home are never sent with them.
 - Store searches send only a postal code, or a location rounded to about 1 km.
 - Your phone or browser turns speech into text. CartCrew receives only the text.
 
@@ -138,7 +138,7 @@ flowchart LR
 4. Put the project ID and number it prints in `deploy.env` as `PROJECT=` and `PROJECT_NUMBER=`, and push to `main`. GitHub Actions tests, deploys, and adds an installable `CartCrew.apk` under Releases.
 5. For Google sign-in, turn on Google under Authentication in the console.
 
-No key or password is stored anywhere in this repository. Invitation texts through Twilio and Google Places search stay off until their secrets are set in Secret Manager.
+No key or password is stored anywhere in this repository. Invitation texts through Twilio stay off until their secrets are set in Secret Manager.
 
 ### Work on the code
 

@@ -121,6 +121,7 @@ export const sendPhoneInvite = onCall({ secrets: SMS_SECRETS }, async (req) => {
   const token = randomBytes(32).toString("base64url");
   const hash = phoneHash(phone);
   const expiresAt = Timestamp.fromMillis(Date.now() + INVITE_TTL);
+  const owner = await getAuth().getUserByPhoneNumber(phone).then((u) => u.uid, () => null);
 
   const r = await db.runTransaction(async (tx) => {
     await requireAdmin(hid, uid, tx);
@@ -130,6 +131,7 @@ export const sendPhoneInvite = onCall({ secrets: SMS_SECRETS }, async (req) => {
       tx.get(ref.collection("invitations").where("phoneHash", "==", hash).where("status", "==", "PENDING")),
     ]);
     if (members.size >= MAX_MEMBERS) throw new HttpsError("failed-precondition", "This home already has 15 members.");
+    if (members.docs.some((m) => m.id === owner)) throw new HttpsError("already-exists", "That person is already in this home.");
     const quota = takeInviteQuota(home);
     const { code, ref: codeRef } = await freeCode(tx, inviteCode);
     const invite = ref.collection("invitations").doc();

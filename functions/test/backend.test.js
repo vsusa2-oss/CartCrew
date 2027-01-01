@@ -313,41 +313,38 @@ test("a dish becomes ingredients with likely stores, and bad answers are dropped
   } finally { globalThis.fetch = real; }
 });
 
-test("pictures are found once, kept with their credit, and misses are remembered for a week", async () => {
-  const real = globalThis.fetch; let asks = 0, down = false;
+test("a picture is made once for each thing, and misses are remembered for a week", async () => {
+  const real = globalThis.fetch; let asks = 0, drawn = [], down = true;
   google.token = async () => "test";
-  const reply = (o) => Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify(o) }] } }] });
+  const png = await require("sharp")({ create: { width: 64, height: 64, channels: 3, background: "#336699" } }).png().toBuffer();
+  const reply = (part) => Response.json({ candidates: [{ content: { parts: [part] } }] });
+  const kinds = { "denim jacket": ["denim jacket", "a denim jacket"], "jean jacket": ["denim jacket", "a jean jacket"], "asdf gh": ["", ""] };
   globalThis.fetch = async (url, init) => {
-    const u = new URL(url);
-    if (u.host === "en.wikipedia.org") {
-      assert.ok(!u.searchParams.get("titles").includes("|Evil|"));
-      return Response.json({ query: { redirects: [{ from: "Jean jacket", to: "Denim jacket" }], pages: [
-        { title: "Denim", pageimage: "cloth.jpg", thumbnail: { source: "https://thumb.wikimedia.org/0.jpg" } },
-        { title: "Denim jacket", pageimage: "A b.jpg", thumbnail: { source: "https://thumb.wikimedia.org/1.jpg" } }, { title: "Nope", missing: true }] } });
-    }
-    if (u.host === "commons.wikimedia.org") { assert.match(u.searchParams.get("gsrsearch"), /^jean jacket/); return Response.json({ query: { pages: [{ index: 1, imageinfo: [{ mime: "image/jpeg", thumburl: "https://upload.wikimedia.org/2.jpg", descriptionurl: "https://commons.wikimedia.org/wiki/File:C.jpg" }] }] } }); }
-    if (u.host.endsWith("wikimedia.org")) return down ? new Response("busy", { status: 429 }) : new Response(Buffer.from([Number(u.pathname[1]), 2, 3]), { headers: { "content-type": "image/jpeg" } });
-    const parts = JSON.parse(init.body).contents[0].parts;
-    if (parts.length > 1) { assert.deepEqual(parts.slice(1).map((p) => p.text ?? p.inlineData.mimeType), ["Item 0, photo 0:", "image/jpeg", "Item 0, photo 1:", "image/jpeg", "Item 0, photo 2:", "image/jpeg"]); return reply({ picks: [{ number: 0, photo: 1 }, { number: 1, photo: 7 }] }); }
+    const text = JSON.parse(init.body).contents[0].parts[0].text;
+    if (String(url).includes("-image:")) { if (down) return new Response("broken", { status: 500 }); drawn.push(text); return reply({ inlineData: { mimeType: "image/png", data: png.toString("base64") } }); }
     asks++;
-    return reply({ items: [{ number: 0, search: "jean jacket", titles: ["Nope", "Denim", "Jean jacket", "a|Evil|b"] }, { number: 1, search: "", titles: [] }] });
+    return reply({ text: JSON.stringify({ items: JSON.parse(text).items.map((l) => l.split(": ")).map(([n, name]) => ({ number: Number(n), kind: kinds[name][0], draw: kinds[name][1] })) }) });
   };
   const at = (n) => db.doc(`pictures/${stockId(n)}`);
   const find = (names) => call("findPictures", "ana", A, { names });
   try {
-    down = true;
-    await fails(find(["Denim Jacket"]), "unavailable");
-    assert.equal((await at("denim jacket").get()).exists, false);
+    assert.deepEqual(await find(["Denim Jacket"]), { found: 0 });
+    assert.equal((await at("denim jacket").get()).exists, false); // so that it is tried again
     down = false;
-    await at("denim jacket").set({ credit: null, bytes: null });
+    await at("denim jacket").set({ credit: null, bytes: null }); // from an older version
     assert.deepEqual(await find(["Denim Jacket", "asdf gh", "denim  jacket"]), { found: 1 });
-    const d = await at("denim jacket").get();
-    assert.deepEqual([d.get("credit"), [...d.get("bytes")]], ["https://en.wikipedia.org/wiki/File:A%20b.jpg", [1, 2, 3]]);
+    assert.deepEqual(await find(["Jean jacket"]), { found: 1 });
+    assert.equal(drawn.length, 1);
+    assert.match(drawn[0], /a denim jacket\. /);
+    for (const n of ["denim jacket", "jean jacket"]) {
+      const m = await require("sharp")((await at(n).get()).get("bytes")).metadata();
+      assert.deepEqual([m.format, m.width, m.height], ["jpeg", 320, 320]);
+    }
     await find(["denim jacket", "asdf gh"]);
-    assert.equal(asks, 2);
-    await at("asdf gh").update({ missedAt: Timestamp.fromMillis(Date.now() - 8 * 86_400_000) });
-    await find(["asdf gh"]).catch(() => {});
     assert.equal(asks, 3);
+    await at("asdf gh").update({ missedAt: Timestamp.fromMillis(Date.now() - 8 * 86_400_000) });
+    await find(["asdf gh"]);
+    assert.equal(asks, 4);
     await fails(find("x"), "invalid-argument");
   } finally { globalThis.fetch = real; }
 });

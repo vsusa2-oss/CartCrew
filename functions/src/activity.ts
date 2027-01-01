@@ -18,7 +18,7 @@ export function addLog(tx: Transaction, hid: string, id: string, { plan, ...log 
   });
 }
 
-type Item = { name: string; nameLower: string; storeId: string; status: string; category: string; updatedBy: string; boughtBy?: string | null; alsoTappedBy?: string[]; source?: string; qty?: string | null; notes?: string | null };
+type Item = { name: string; nameLower: string; storeId: string; status: string; category: string; updatedBy: string; boughtBy?: string | null; boughtAt?: Timestamp | null; alsoTappedBy?: string[]; source?: string; qty?: string | null; notes?: string | null };
 
 /** Owns openCount and the activity feed for every item change, including ones synced from an offline queue. */
 export const onItemWritten = onDocumentWritten({ document: "households/{hid}/items/{iid}", retry: true }, async (event) => {
@@ -74,7 +74,7 @@ export const onItemWritten = onDocumentWritten({ document: "households/{hid}/ite
 
 const NEXT: Record<string, string[]> = {
   TO_BUY: ["BOUGHT", "NOT_AVAILABLE", "NO_LONGER_NEEDED"],
-  NOT_AVAILABLE: ["TO_BUY"], NO_LONGER_NEEDED: ["TO_BUY"], BOUGHT: ["TO_BUY"],
+  NOT_AVAILABLE: ["TO_BUY", "NO_LONGER_NEEDED"], NO_LONGER_NEEDED: ["TO_BUY"], BOUGHT: ["TO_BUY"],
 };
 
 /**
@@ -106,17 +106,21 @@ export function transition(uid: string, hid: string, iid: string, to: string, { 
       throw new HttpsError("aborted", `This item is already ${item.status}.`);
     }
     if (storeId && !(await tx.get(household(hid).collection("stores").doc(storeId))).exists) throw new HttpsError("invalid-argument", "Unknown store.");
+    // Taking back a purchase also takes it out of Home Stock, unless it was bought again since.
+    const stock = household(hid).collection("homeStock").doc(stockId(normalize(item.name)));
+    const had = item.status === "BOUGHT" ? await tx.get(stock) : null;
     const now = FieldValue.serverTimestamp();
     const patch: Record<string, unknown> = { status: to, updatedBy: uid, updatedAt: now, source };
     if (storeId) patch.storeId = storeId;
     if (note != null) patch.notes = note;
     if (to === "NO_LONGER_NEEDED") patch.dismissedBy = uid;
     if (item.status === "BOUGHT") Object.assign(patch, { boughtBy: null, boughtAt: null });
+    if (had?.get("inStock") && had.get("lastBoughtBy") === uid && had.get("lastBoughtAt")?.isEqual(item.boughtAt)) tx.update(stock, { inStock: false });
     let homeStockId: string | undefined;
     if (to === "BOUGHT") {
       Object.assign(patch, { boughtBy: uid, boughtAt: now });
-      homeStockId = stockId(normalize(item.name));
-      tx.set(household(hid).collection("homeStock").doc(homeStockId), {
+      homeStockId = stock.id;
+      tx.set(stock, {
         name: item.name, nameLower: normalize(item.name), category: item.category, preferredStoreId: storeId ?? item.storeId,
         lastBoughtBy: uid, lastBoughtAt: now, inStock: true,
       }, { merge: true });

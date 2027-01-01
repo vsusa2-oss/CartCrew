@@ -79,22 +79,6 @@ class ErrorLine extends StatelessWidget {
   );
 }
 
-class StoreBadge extends StatelessWidget {
-  const StoreBadge(this.store, {super.key, this.size = 44});
-  final Store store;
-  final double size;
-  @override
-  Widget build(BuildContext context) => ExcludeSemantics(
-    child: Container(
-      width: size, height: size, alignment: Alignment.center,
-      decoration: BoxDecoration(color: store.id == anyStoreId ? Theme.of(context).colorScheme.onSurfaceVariant : colorFor(store.name), borderRadius: BorderRadius.circular(size * .28)),
-      child: store.id == anyStoreId
-          ? Icon(Icons.storefront, color: Theme.of(context).colorScheme.surface, size: size * .5)
-          : Text(store.name.characters.first.toUpperCase(), style: TextStyle(fontFamily: 'Bricolage', color: Colors.white, fontSize: size * .5, fontVariations: const [FontVariation('wght', 700)])),
-    ),
-  );
-}
-
 class Avatar extends StatelessWidget {
   const Avatar(this.name, {super.key, this.radius = 20});
   final String name;
