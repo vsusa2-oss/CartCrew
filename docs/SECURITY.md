@@ -48,7 +48,7 @@ The app itself is never trusted. Someone who changes the app, or skips it, meets
 | Voice | CartCrew receives only text. The phone's or browser's own speech service handles the sound | Not stored | Not stored |
 | What you say or type to look up a dish | Sent to Gemini in CartCrew's own Google Cloud project, with country, store names and distances. No name, phone or address is added | Not saved by CartCrew. Google handles it under its Cloud terms | Not saved by CartCrew |
 | Phone number and network address, for limits | Nobody | Only as a hash, to count attempts | About a day after the limit ends |
-| Item names, for pictures | Sent to Gemini in CartCrew's own Google Cloud project, without a name, phone or home. Wikipedia is then asked only for the article titles Gemini suggests, by the server and never by your phone | The picture is kept under a hash, and shared by all homes | Kept |
+| Item names, for pictures | Sent to Gemini in CartCrew's own Google Cloud project, without a name, phone or home. Wikipedia and Wikimedia Commons are then asked only for the article titles and search words Gemini suggests, by the server and never by your phone | The picture is kept under a hash, and shared by all homes | Kept |
 | Passwords | There are none | | |
 
 **Encryption.** All traffic uses HTTPS. Google encrypts everything in Firestore, Storage, Secret Manager and backups on disk, with keys it manages and rotates. This is encryption at rest, not end-to-end encryption: the owner of the Google project can open the data in the console.

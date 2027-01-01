@@ -263,11 +263,12 @@ test("pictures are found once, kept with their credit, and misses are remembered
         { title: "Denim", pageimage: "cloth.jpg", thumbnail: { source: "https://thumb.wikimedia.org/0.jpg" } },
         { title: "Denim jacket", pageimage: "A b.jpg", thumbnail: { source: "https://thumb.wikimedia.org/1.jpg" } }, { title: "Nope", missing: true }] } });
     }
-    if (u.host === "thumb.wikimedia.org") return down ? new Response("busy", { status: 429 }) : new Response(Buffer.from([Number(u.pathname[1]), 2, 3]), { headers: { "content-type": "image/jpeg" } });
+    if (u.host === "commons.wikimedia.org") { assert.match(u.searchParams.get("gsrsearch"), /^jean jacket/); return Response.json({ query: { pages: [{ index: 1, imageinfo: [{ mime: "image/jpeg", thumburl: "https://upload.wikimedia.org/2.jpg", descriptionurl: "https://commons.wikimedia.org/wiki/File:C.jpg" }] }] } }); }
+    if (u.host.endsWith("wikimedia.org")) return down ? new Response("busy", { status: 429 }) : new Response(Buffer.from([Number(u.pathname[1]), 2, 3]), { headers: { "content-type": "image/jpeg" } });
     const parts = JSON.parse(init.body).contents[0].parts;
-    if (parts.length > 1) { assert.deepEqual(parts.slice(1).map((p) => p.text ?? p.inlineData.mimeType), ["Item 0, photo 0:", "image/jpeg", "Item 0, photo 1:", "image/jpeg"]); return reply({ picks: [{ number: 0, photo: 1 }, { number: 1, photo: 7 }] }); }
+    if (parts.length > 1) { assert.deepEqual(parts.slice(1).map((p) => p.text ?? p.inlineData.mimeType), ["Item 0, photo 0:", "image/jpeg", "Item 0, photo 1:", "image/jpeg", "Item 0, photo 2:", "image/jpeg"]); return reply({ picks: [{ number: 0, photo: 1 }, { number: 1, photo: 7 }] }); }
     asks++;
-    return reply({ items: [{ number: 0, titles: ["Nope", "Denim", "Jean jacket", "a|Evil|b"] }, { number: 1, titles: [] }] });
+    return reply({ items: [{ number: 0, search: "jean jacket", titles: ["Nope", "Denim", "Jean jacket", "a|Evil|b"] }, { number: 1, search: "", titles: [] }] });
   };
   const at = (n) => db.doc(`pictures/${stockId(n)}`);
   const find = (names) => call("findPictures", "ana", A, { names });
