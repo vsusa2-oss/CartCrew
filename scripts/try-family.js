@@ -153,6 +153,53 @@ async function family(browser, code) {
     await mum.sees(/All stocked up/);
     await kid.back();
   });
+  const put = async (p, name, shop) => {
+    await p.tab(/Stores/);
+    await p.tap("Add item");
+    await p.type("What do you need?", name);
+    await p.tap("More stores");
+    if (!(await p.button(new RegExp(shop)).count())) await p.tap(`Find stores near ${h.postal}`);
+    await p.tap(new RegExp(shop));
+    await p.tap("Add to list");
+  };
+  await step("two people asking for the same thing get one entry with both names", async () => {
+    await put(mum, "Milk", h.shops[0]);
+    await kid.sees(/1 item/);
+    await put(kid, "Milk", h.shops[0]);
+    await kid.sees(/already on the list for/);
+    await mum.tap("Shop now");
+    await mum.sees(/Added by (you and Kid|Kid and you)/);
+    await mum.shot("same-item");
+  });
+  await step("the same thing for another shop asks first", async () => {
+    await put(kid, "Milk", h.shops[1]);
+    await kid.sees("Already on another list");
+    await kid.shot("another-list");
+    await kid.tap(`Keep at ${h.shops[0]}`);
+    await kid.sees(/already on the list for/);
+  });
+  await step("not here: it moves to another shop", async () => {
+    await put(kid, "Eggs", h.shops[1]);
+    await mum.tap(/Not here/);
+    await mum.shot("not-here");
+    await mum.tap(new RegExp(h.shops[1]));
+    await mum.sees(/Nothing left at/);
+    await mum.back();
+    await mum.sees(/2 items/);
+  });
+  await step("added and bought with no signal while someone else added it too", async () => {
+    await kid.page.context().setOffline(true);
+    await put(kid, "Ghee", h.shops[0]);
+    await put(mum, "Ghee", h.shops[0]);
+    await kid.tap("Shop now");
+    await kid.tap("Bought", { exact: true });
+    await kid.page.context().setOffline(false);
+    await kid.sees("Synced", 40_000);
+    await kid.back();
+    await mum.tab(/Home Stock/);
+    await mum.sees(/Ghee/);
+    await mum.shot("same-item-offline");
+  });
   await step("the activity list says who did what", async () => {
     await mum.tap(/^Activity/);
     await mum.sees(new RegExp(`Kid bought Bread at ${h.shops[0]}`));
