@@ -18,7 +18,7 @@ const _units = r'(?:x|kgs?|kilos?|kilograms?|g|gms?|grams?|lbs?|pounds?|oz|ounce
     r'tubes?|tubs?|cartons?|punnets?|bags?|sachets?|bunch(?:es)?|loaf|loaves|dozens?|rolls?)';
 /// "2 kg onions", "1/2 kg onions", and with words only before "of": "a loaf of bread", so that "a can opener" stays whole.
 final _qty = RegExp(
-  '^((?:\\d+(?:[.,/]\\d+)?|[½¼¾])\\s*$_units?(?=\\s)|(?:an?|half an?|half|one|two|three|four|five|six|seven|eight|nine|ten)\\s+$_units(?=\\s+of\\s))\\s+(?:of\\s+)?(.{2,})\$', caseSensitive: false);
+  '^(?!7 up\\b)((?:\\d+(?:[.,/]\\d+)?|[½¼¾])\\s*$_units?(?=\\s)|(?:an?|half an?|half|one|two|three|four|five|six|seven|eight|nine|ten)\\s+$_units(?=\\s+of\\s)|(?:a|half a|one|two|three|four)\\s+dozen)\\s+(?:of\\s+)?(.{2,})\$', caseSensitive: false);
 
 /// Places that are not a shop to remember.
 const _nowhere = {'home', 'store', 'shop', 'market', 'work', 'any store', 'online', 'once', 'all', 'least'};

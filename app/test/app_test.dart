@@ -103,8 +103,8 @@ void main() {
     expect(parse('Add blue tie size M for Target'), ['Blue tie|size M|Target']);
     expect(parse('- 2 gallons of milk\n* **Bread**\n3. paracetamol for cvs'), ['Milk|2 gallons', 'Bread', 'Paracetamol|CVS Pharmacy']);
     expect(parse('Buy paneer at Costco'), ['Paneer|Costco']);
-    expect(parse('2 packets of Maggi, 500 grams paneer, 1/2 kg onions, 3 tins tomatoes, a loaf of bread, two kilos of rice, 6 eggs, a can opener'), [
-      'Maggi|2 packets', 'Paneer|500 grams', 'Onions|1/2 kg', 'Tomatoes|3 tins', 'Bread|a loaf', 'Rice|two kilos', 'Eggs|6', 'A can opener',
+    expect(parse('2 packets of Maggi, 500 grams paneer, 1/2 kg onions, 3 tins tomatoes, a loaf of bread, two kilos of rice, 6 eggs, a can opener, 7 up, a dozen bananas'), [
+      'Maggi|2 packets', 'Paneer|500 grams', 'Onions|1/2 kg', 'Tomatoes|3 tins', 'Bread|a loaf', 'Rice|two kilos', 'Eggs|6', 'A can opener', '7 up', 'Bananas|a dozen',
     ]);
     expect(parse('buy paneer at trader joe\'s'), ['Paneer|new Trader joe\'s']);
     expect(parse('milk at home'), ['Milk|at home']);

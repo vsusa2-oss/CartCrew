@@ -270,7 +270,7 @@ test("stores follow the home to a new address and back", async () => {
       assert.equal(init.headers.Authorization, "Bearer test");
       const b = JSON.parse(init.body);
       if (b.textQuery) { assert.equal(b.textQuery, "400050, India"); return Response.json({ places: [{ location: { latitude: 19.06, longitude: 72.83 } }] }); }
-      return Response.json(b.includedTypes.includes("pharmacy") ? { places: [{ id: "p1", displayName: { text: "Noble Chemists" }, primaryType: "pharmacy", location: { latitude: 19.061, longitude: 72.831 } }] } : {});
+      return Response.json(b.includedPrimaryTypes.includes("pharmacy") ? { places: [{ id: "p1", displayName: { text: "Noble Chemists" }, primaryType: "pharmacy", location: { latitude: 19.061, longitude: 72.831 } }] } : {});
     };
     const r = await call("getNearbyStores", "mover", A, { country: "IN", postalCode: "400050", radiusMeters: 12000 });
     assert.deepEqual([r.stores.map((s) => s.name), (await home.get()).get("area")], [["Noble Chemists"], "IN_400050"]);

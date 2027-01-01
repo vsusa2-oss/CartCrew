@@ -7,7 +7,7 @@ import { google } from "./plan.js";
 type Store = { placeId: string; name: string; category: string; source: "places" | "osm"; lat: number; lng: number };
 type Point = { lat: number; lng: number };
 
-/** Each kind is asked for by itself, because Google answers with 20 places at most. */
+/** Each kind is asked for by itself, because Google answers with 20 places at most. Only main kinds count, or a mechanic can pass for a hardware store. */
 const KINDS = [
   ["supermarket", "grocery_store", "warehouse_store", "asian_grocery_store", "convenience_store"], ["pharmacy", "drugstore"],
   ["clothing_store", "shoe_store", "department_store", "discount_store"], ["hardware_store", "home_improvement_store", "electronics_store"],
@@ -64,8 +64,8 @@ const why = (e: any) => `${e}${e?.cause ? ` (${e.cause.code ?? e.cause})` : ""}`
 
 async function fromPlaces(center: Point, radius: number): Promise<Store[]> {
   await rateLimit("places:everyone", 40, DAY); // stays within the searches that Google gives for free each month
-  const found = await Promise.allSettled(KINDS.map((includedTypes) => places("searchNearby", "places.id,places.displayName,places.primaryType,places.location", {
-    includedTypes, maxResultCount: 20, rankPreference: "DISTANCE", locationRestriction: { circle: { center: { latitude: center.lat, longitude: center.lng }, radius } },
+  const found = await Promise.allSettled(KINDS.map((includedPrimaryTypes) => places("searchNearby", "places.id,places.displayName,places.primaryType,places.location", {
+    includedPrimaryTypes, maxResultCount: 20, rankPreference: "DISTANCE", locationRestriction: { circle: { center: { latitude: center.lat, longitude: center.lng }, radius } },
   })));
   if (found.every((f) => f.status === "rejected")) throw (found[0] as PromiseRejectedResult).reason;
   const all = new Map<string, Store>();
