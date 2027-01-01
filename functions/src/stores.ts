@@ -2,12 +2,16 @@ import { logger } from "firebase-functions";
 import { onCall } from "firebase-functions/v2/https";
 import { DAY, HOUR, HttpsError, PLACES_API_KEY, Timestamp, db, household, optional, rateLimit, requireUid } from "./common.js";
 import { requirePostal } from "./households.js";
+import { google } from "./plan.js";
 
 type Store = { placeId: string; name: string; category: string; source: "places" | "osm"; lat: number; lng: number };
 type Point = { lat: number; lng: number };
 
-const TYPES = ["supermarket", "grocery_store", "warehouse_store", "pharmacy", "drugstore", "department_store", "hardware_store",
-  "home_improvement_store", "clothing_store", "shoe_store", "electronics_store", "discount_store", "convenience_store", "asian_grocery_store"];
+/** Each kind is asked for by itself, because Google answers with 20 places at most. */
+const KINDS = [
+  ["supermarket", "grocery_store", "warehouse_store", "asian_grocery_store", "convenience_store"], ["pharmacy", "drugstore"],
+  ["clothing_store", "shoe_store", "department_store", "discount_store"], ["hardware_store", "home_improvement_store", "electronics_store"],
+];
 export const UA = { "User-Agent": "CartCrew/1.0" };
 
 export async function json(url: string, init: RequestInit = {}): Promise<any> {
@@ -16,51 +20,83 @@ export async function json(url: string, init: RequestInit = {}): Promise<any> {
   return res.json();
 }
 
-async function fromPlaces(key: string, where: Point | null, country: string, postal: string, radius: number): Promise<{ center: Point; stores: Store[] }> {
-  const post = (path: string, mask: string, body: object) => json(`https://places.googleapis.com/v1/places:${path}`, {
-    method: "POST", headers: { "Content-Type": "application/json", "X-Goog-Api-Key": key, "X-Goog-FieldMask": mask }, body: JSON.stringify(body),
+const COUNTRY: Record<string, string> = { US: "United States", GB: "United Kingdom", IN: "India" };
+/** Good enough to tell the three supported countries apart. */
+const countryAt = (lng: number) => (lng < -30 ? "US" : lng > 60 ? "IN" : "GB");
+
+/** With no key, the function signs in to Google Maps as itself. */
+async function places(path: string, mask: string, body: object): Promise<any> {
+  const key = optional(PLACES_API_KEY.value());
+  return json(`https://places.googleapis.com/v1/places:${path}`, {
+    method: "POST", body: JSON.stringify(body),
+    headers: { "Content-Type": "application/json", "X-Goog-FieldMask": mask, ...(key ? { "X-Goog-Api-Key": key } : { Authorization: `Bearer ${await google.token()}` }) },
   });
-  let center = where;
-  if (!center) {
-    const g = await post("searchText", "places.location", { textQuery: `${postal}, ${country}`, regionCode: country, pageSize: 1 });
-    const l = g.places?.[0]?.location;
-    if (!l) throw new HttpsError("invalid-argument", "We couldn't find that postal code.");
-    center = { lat: l.latitude, lng: l.longitude };
-  }
-  const r = await post("searchNearby", "places.id,places.displayName,places.primaryType,places.location", {
-    includedTypes: TYPES, maxResultCount: 20, rankPreference: "DISTANCE",
-    locationRestriction: { circle: { center: { latitude: center.lat, longitude: center.lng }, radius } },
-  });
-  return {
-    center,
-    stores: (r.places ?? []).filter((p: any) => p.displayName?.text && p.location).map((p: any) => ({
-      placeId: p.id, name: p.displayName.text, category: p.primaryType ?? "store", source: "places", lat: p.location.latitude, lng: p.location.longitude,
-    })),
-  };
 }
 
-async function fromOsm(where: Point | null, country: string, postal: string, radius: number): Promise<{ center: Point; stores: Store[] }> {
-  let center = where;
-  if (!center) {
-    const q = new URLSearchParams({ postalcode: postal, countrycodes: country.toLowerCase(), format: "json", limit: "1" });
-    const [hit] = await json(`https://nominatim.openstreetmap.org/search?${q}`, { headers: UA });
-    if (!hit) throw new HttpsError("invalid-argument", "We couldn't find that postal code.");
-    center = { lat: Number(hit.lat), lng: Number(hit.lon) };
+/** Where a postal code is. Two sources, because either can be down. */
+async function locate(country: string, postal: string): Promise<Point> {
+  const ways = [
+    async () => {
+      const q = new URLSearchParams({ postalcode: postal, countrycodes: country.toLowerCase(), format: "json", limit: "1" });
+      const [hit] = await json(`https://nominatim.openstreetmap.org/search?${q}`, { headers: UA });
+      return hit && { lat: Number(hit.lat), lng: Number(hit.lon) };
+    },
+    async () => {
+      const l = (await places("searchText", "places.location", { textQuery: `${postal}, ${COUNTRY[country]}`, regionCode: country, pageSize: 1 })).places?.[0]?.location;
+      return l && { lat: l.latitude, lng: l.longitude };
+    },
+  ];
+  let failed: unknown = null;
+  for (const way of ways) {
+    try {
+      const at: Point | undefined = await way();
+      if (at && countryAt(at.lng) === country) return at;
+    } catch (e) {
+      failed = e;
+      logger.warn("Postal code lookup failed", { error: why(e) });
+    }
   }
+  throw failed ?? new HttpsError("invalid-argument", "We couldn't find that postal code.");
+}
+
+/** fetch hides the reason, such as a refused connection, in `cause`. */
+const why = (e: any) => `${e}${e?.cause ? ` (${e.cause.code ?? e.cause})` : ""}`;
+
+async function fromPlaces(center: Point, radius: number): Promise<Store[]> {
+  await rateLimit("places:everyone", 40, DAY); // stays within the searches that Google gives for free each month
+  const found = await Promise.allSettled(KINDS.map((includedTypes) => places("searchNearby", "places.id,places.displayName,places.primaryType,places.location", {
+    includedTypes, maxResultCount: 20, rankPreference: "DISTANCE", locationRestriction: { circle: { center: { latitude: center.lat, longitude: center.lng }, radius } },
+  })));
+  if (found.every((f) => f.status === "rejected")) throw (found[0] as PromiseRejectedResult).reason;
+  const all = new Map<string, Store>();
+  for (const f of found) for (const p of f.status === "fulfilled" ? f.value.places ?? [] : []) {
+    if (p.displayName?.text && p.location) all.set(p.id, { placeId: p.id, name: p.displayName.text, category: p.primaryType ?? "store", source: "places", lat: p.location.latitude, lng: p.location.longitude });
+  }
+  return [...all.values()];
+}
+
+/** The main server turns away some cloud addresses, so there is a second one. */
+const OVERPASS = ["https://overpass-api.de/api/interpreter", "https://overpass.private.coffee/api/interpreter"];
+async function fromOsm(center: Point, radius: number): Promise<Store[]> {
   const shops = (r: number) => {
-    const near = `(around:${r},${center!.lat},${center!.lng})`;
+    const near = `(around:${r},${center.lat},${center.lng})`;
   return `(nwr["shop"~"^(supermarket|convenience|wholesale|chemist|department_store|clothes|hardware|doityourself|greengrocer|general|variety_store|shoes|electronics|butcher|bakery|sports|pet|baby_goods)$"]["name"]${near};nwr["amenity"="pharmacy"]["name"]${near};);out center 800;`;
   };
   // Results come in no useful order and are cut off, so a busy city needs its closest streets asked for by themselves.
   const query = `[out:json][timeout:10];${radius > 3000 ? shops(3000) : ""}${shops(radius)}`;
-  const r = await json("https://overpass-api.de/api/interpreter", { method: "POST", headers: UA, body: new URLSearchParams({ data: query }) });
-  return {
-    center,
-    stores: [...new Map<string, any>((r.elements ?? []).map((e: any) => [`${e.type}${e.id}`, e] as const)).values()].map((e: any) => ({
+  let r: any;
+  for (const [i, server] of OVERPASS.entries()) {
+    try {
+      r = await json(server, { method: "POST", headers: UA, body: new URLSearchParams({ data: query }) });
+      break;
+    } catch (e) {
+      if (i === OVERPASS.length - 1) throw e;
+    }
+  }
+  return [...new Map<string, any>((r.elements ?? []).map((e: any) => [`${e.type}${e.id}`, e] as const)).values()].map((e: any) => ({
       placeId: `osm_${e.type}_${e.id}`, name: e.tags.name, category: e.tags.shop ?? "pharmacy", source: "osm" as const,
       lat: e.lat ?? e.center?.lat, lng: e.lon ?? e.center?.lon,
-    })).filter((s: Store) => s.lat != null && s.lng != null),
-  };
+    })).filter((s: Store) => s.lat != null && s.lng != null);
 }
 
 export function metersBetween(a: Point, b: Point): number {
@@ -70,16 +106,14 @@ export function metersBetween(a: Point, b: Point): number {
 }
 
 export const getNearbyStores = onCall({ secrets: [PLACES_API_KEY] }, async (req) => {
-  const uid = requireUid(req), found = await lookupStores(uid, req.data ?? {});
+  const uid = requireUid(req), looking = lookupStores(uid, req.data ?? {});
+  await looking.catch(() => {}); // the home's own stores are sorted out either way
   const hid = (await db.doc(`users/${uid}`).get()).get("householdId") as string | undefined;
   if (hid) await followHome(hid, uid).catch((e) => logger.warn("Stores didn't follow the home", { error: String(e) }));
-  return found;
+  return looking;
 });
 
 const AWAY = 50_000;
-/** Good enough to tell the three supported countries apart. */
-const countryAt = (lng: number) => (lng < -30 ? "US" : lng > 60 ? "IN" : "GB");
-
 /**
  * After a home changes its address: measures its stores from the new place, and marks those left behind as `away`
  * so that nothing offers them any more. They are kept, because items can still be on their lists, and come back if the home does.
@@ -89,7 +123,8 @@ export async function followHome(hid: string, uid: string) {
   const { country, postalCode, area } = home.data() ?? {};
   const now = `${country}_${postalCode}`;
   if (!home.exists || area === now) return;
-  const { center } = await lookupStores(uid, { country, postalCode, radiusMeters: 12_000 });
+  // Without a search, stores in another country can still be told apart. `area` stays as it was, so the next request measures again.
+  const center = await lookupStores(uid, { country, postalCode, radiusMeters: 12_000 }).then((r) => r.center, () => null);
   await db.runTransaction(async (tx) => {
     const [fresh, all] = await Promise.all([tx.get(ref), tx.get(ref.collection("stores"))]);
     if (`${fresh.get("country")}_${fresh.get("postalCode")}` !== now) return; // moved again meanwhile
@@ -99,14 +134,15 @@ export async function followHome(hid: string, uid: string) {
     const from = area ? String(area).slice(0, 2) : first ? countryAt(first.get("lng")) : country;
     for (const d of stores) {
       if (d.get("lat") != null && d.get("lng") != null) {
-        const distanceMeters = metersBetween(center, { lat: d.get("lat"), lng: d.get("lng") });
-        tx.update(d.ref, { distanceMeters, away: distanceMeters > AWAY });
+        const distanceMeters = center && metersBetween(center, { lat: d.get("lat"), lng: d.get("lng") });
+        if (distanceMeters !== null) tx.update(d.ref, { distanceMeters, away: distanceMeters > AWAY });
+        else if (countryAt(d.get("lng")) !== country) tx.update(d.ref, { away: true });
       } else {
         const its = d.get("country") ?? from;
         tx.update(d.ref, { country: its, away: its !== country });
       }
     }
-    tx.update(ref, { area: now });
+    if (center) tx.update(ref, { area: now });
   });
 }
 
@@ -149,16 +185,19 @@ export async function lookupStores(uid: string, data: Record<string, any>, choos
   if (hit && hit.expiresAt.toMillis() > Date.now()) return reply(hit.center, hit.stores, true);
 
   await rateLimit(`stores:${uid}`, 30, HOUR); // each miss costs a paid lookup
-  const key = optional(PLACES_API_KEY.value());
   let found: { center: Point; stores: Store[] } | null = null;
-  for (const source of [...(key ? [() => fromPlaces(key, where, country, postalCode, radius)] : []), () => fromOsm(where, country, postalCode, radius)]) {
-    try {
-      found = await source();
-      if (found.stores.length) break;
-    } catch (e) {
-      if (e instanceof HttpsError) throw e;
-      logger.warn("Store lookup failed", { error: String(e) });
+  try {
+    const center = where ?? await locate(country, postalCode);
+    for (const source of [fromPlaces, fromOsm]) {
+      try {
+        found = { center, stores: await source(center, radius) };
+        if (found.stores.length) break;
+      } catch (e) {
+        logger.warn("Store lookup failed", { error: why(e) });
+      }
     }
+  } catch (e) {
+    if (e instanceof HttpsError) throw e;
   }
   if (!found) {
     if (hit) return reply(hit.center, hit.stores, true); // stale beats nothing
