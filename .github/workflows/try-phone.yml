@@ -4,7 +4,7 @@ permissions: { contents: read }
 jobs:
   logos:
     runs-on: ubuntu-latest
-    timeout-minutes: 8
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
       - run: python3 logos.py
