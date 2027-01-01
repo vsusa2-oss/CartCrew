@@ -141,7 +141,7 @@ function failure(e: unknown): { status: number; toJSON(): Record<string, unknown
   return { status: 500, toJSON: () => ({ error: { code: "INTERNAL", message: "Something went wrong. Try again." } }) };
 }
 
-export const assistantGateway = onRequest({ secrets: [PLACES_API_KEY], timeoutSeconds: 10, invoker: "public" }, async (req, res) => {
+export const assistantGateway = onRequest({ secrets: [PLACES_API_KEY], timeoutSeconds: 60, invoker: "public" }, async (req, res) => {
   const path = req.path.replace(/\/+$/, "") || "/", is = (method: string, p: string) => req.method === method && path === p;
   res.set({ "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" });
   // No cookies are used, so other origins gain nothing by being allowed. The approval page is left out.
@@ -167,7 +167,7 @@ export const assistantGateway = onRequest({ secrets: [PLACES_API_KEY], timeoutSe
     if (path.startsWith("/oauth/") && oauthFailure(e, res)) return;
     const f = failure(e);
     const challenge = `Bearer resource_metadata="${baseUrl()}/.well-known/oauth-protected-resource"`;
-    if (f.status === 401) res.set("WWW-Authenticate", `${challenge}, scope="${Object.keys(SCOPES).join(" ")}"`);
+    if (f.status === 401) res.set("WWW-Authenticate", `${challenge}, ${req.get("authorization") ? 'error="invalid_token", ' : ""}scope="${Object.keys(SCOPES).join(" ")}"`); // tells it to refresh
     if (e instanceof ScopeError) res.set("WWW-Authenticate", `${challenge}, error="insufficient_scope", scope="${e.details.requiredScope}"`);
     if (e instanceof ToolError && e.code === "RATE_LIMITED") res.set("Retry-After", String(e.details.retryAfter ?? 60));
     res.status(f.status).json(f.toJSON());

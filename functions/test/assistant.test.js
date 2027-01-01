@@ -278,6 +278,18 @@ test("disconnecting stops the next call, and reconnecting doesn't revive old tok
   assert.equal((await api(t.access_token, "GET", "/stores/lists")).status, 401);
 });
 
+test("approving a working connection again keeps it, even if the new code is never collected", async () => {
+  const { t, request, refresh } = await connect({ redirect_uri: "https://oauth-redirect.googleusercontent.com/r/cartcrew" });
+  const again = async (over = {}) => assert.equal((await post("/oauth/authorize", { request: { ...request, ...over }, idToken: await signIn("ana") })).status, 200);
+  await again();
+  assert.equal((await api(t.access_token, "GET", "/stores/lists")).status, 200);
+  assert.equal((await refresh()).status, 200);
+  await again({ scope: "items:read" }); // allowing less does cut it
+  const no = await api(t.access_token, "GET", "/stores/lists");
+  assert.equal(no.status, 401);
+  assert.match(no.headers.get("www-authenticate"), /error="invalid_token"/);
+});
+
 test("leaving the home, revoking and expiry all end access", async () => {
   const { t } = await connect();
   await db.doc(`${H}/members/ana`).delete();

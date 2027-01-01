@@ -12,7 +12,7 @@ const random = () => randomBytes(32).toString("base64url");
 const at = (ms: number) => Timestamp.fromMillis(Date.now() + ms);
 const tokenRef = (raw: string) => db.doc(`oauthTokens/${sha256(raw)}`);
 
-/** Tokens are random and stored only as hashes. `grant` ties them to one approval, so reconnecting never revives old ones. */
+/** Tokens are random and stored only as hashes. `grant` ties them to one approval, so connecting again after a disconnect never revives old ones. */
 type Token = {
   type: "code" | "access" | "refresh"; app: string; grant: string; uid: string; hid: string; clientId: string; scopes: Scope[]; source: Source;
   redirectUri?: string; challenge?: string; usedAt?: Timestamp; purgeAt: Timestamp;
@@ -158,7 +158,11 @@ export async function approve(req: Request, res: Response) {
   if (!hid || !(await household(hid).collection("members").doc(user.uid).get()).exists) {
     throw new OAuthError("access_denied", "This account has no home yet. Create or join one in the CartCrew app, then try again.", 403);
   }
-  const code = random(), grant = random(), app = sha256(r.client.id).slice(0, 24);
+  const code = random(), app = sha256(r.client.id).slice(0, 24);
+  // Approving a working connection again keeps it working, because Gemini may never collect the new code. Allowing less cuts the old one.
+  const old = await db.doc(`users/${user.uid}/connectedApps/${app}`).get();
+  const keep = old.get("status") === "ACTIVE" && (old.get("scopes") as Scope[]).every((s) => r.scopes.includes(s));
+  const grant: string = keep ? old.get("grant") : random();
   const batch = db.batch();
   batch.set(db.doc(`users/${user.uid}/connectedApps/${app}`), {
     clientName: r.name, source: r.source, scopes: r.scopes, hid, grant, status: "ACTIVE", createdAt: FieldValue.serverTimestamp(), lastUsedAt: null,
