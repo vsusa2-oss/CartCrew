@@ -13,12 +13,12 @@ import 'package:google_sign_in/google_sign_in.dart';
 import 'package:play_install_referrer/play_install_referrer.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'browser.dart';
 import 'models.dart';
 import 'services.dart';
 
 /// The OAuth web client id from Firebase console > Authentication > Google. Google Sign-In needs it.
 const googleServerClientId = String.fromEnvironment('GOOGLE_SERVER_CLIENT_ID');
-const _authDomain = String.fromEnvironment('FIREBASE_AUTH_DOMAIN', defaultValue: 'cartcrew.app');
 
 class FirebaseAuthService implements AuthService {
   FirebaseAuthService(this._prefs);
@@ -44,6 +44,8 @@ class FirebaseAuthService implements AuthService {
       'too-many-requests' || 'quota-exceeded' => 'Too many attempts. Try again later.',
       'network-request-failed' => "You're offline. Connect and try again.",
       'credential-already-in-use' || 'account-exists-with-different-credential' => 'That number already has a CartCrew account. Sign out and sign in with the number instead.',
+      'popup-closed-by-user' || 'cancelled-popup-request' => 'Google sign-in was cancelled.',
+      'popup-blocked' => 'Your browser blocked the Google window. Allow pop-ups for this page and try again.',
       'user-mismatch' => 'Use the same account you are signed in with.',
       'invalid-action-code' || 'expired-action-code' => 'That sign-in link has expired. Send a new one.',
       _ => "Sign-in didn't work. Try again.",
@@ -106,6 +108,13 @@ class FirebaseAuthService implements AuthService {
 
   @override
   Future<void> google({bool reauthenticate = false}) async {
+    if (kIsWeb) {
+      // Safari only opens the window while it still counts as the person's tap, so nothing may come before this.
+      final provider = GoogleAuthProvider();
+      await _guard(() => reauthenticate ? _auth.currentUser!.reauthenticateWithPopup(provider) : _auth.signInWithPopup(provider));
+      await _auth.currentUser?.getIdToken(true);
+      return;
+    }
     final google = GoogleSignIn.instance;
     try {
       await (_googleReady ??= google.initialize(serverClientId: googleServerClientId.isEmpty ? null : googleServerClientId));
@@ -122,8 +131,8 @@ class FirebaseAuthService implements AuthService {
     await _auth.sendSignInLinkToEmail(
       email: email,
       actionCodeSettings: ActionCodeSettings(
-        url: 'https://$_authDomain/signin', handleCodeInApp: true,
-        androidPackageName: 'app.cartcrew', androidInstallApp: true, iOSBundleId: 'app.cartcrew',
+        url: '$publicUrl/signin', handleCodeInApp: true,
+        androidPackageName: kIsWeb ? null : 'app.cartcrew', androidInstallApp: true, iOSBundleId: kIsWeb ? null : 'app.cartcrew',
       ),
     );
     await _prefs.setString('emailForLink', email);
@@ -227,7 +236,7 @@ class FirebaseApi implements Api {
 class PhoneDevice implements Device {
   PhoneDevice(this._prefs);
   final SharedPreferences _prefs;
-  final _messaging = FirebaseMessaging.instance;
+  late final _messaging = FirebaseMessaging.instance;
 
   @override
   Stream<bool> get online async* {
@@ -254,6 +263,7 @@ class PhoneDevice implements Device {
   // The users/{uid}.fcmTokens schema is built on tokens; register() hands out installation ids instead.
   @override
   Future<String?> pushToken() async {
+    if (kIsWeb) return null; // Notifications need the installed app.
     final s = await _messaging.requestPermission();
     // ignore: deprecated_member_use
     return s.authorizationStatus == AuthorizationStatus.denied ? null : _messaging.getToken();
@@ -261,8 +271,8 @@ class PhoneDevice implements Device {
 
   @override
   // ignore: deprecated_member_use
-  Stream<String> get pushTokenChanges => _messaging.onTokenRefresh;
+  Stream<String> get pushTokenChanges => kIsWeb ? const Stream.empty() : _messaging.onTokenRefresh;
 
   @override
-  Future<String> timeZone() async => await const MethodChannel('cartcrew/device').invokeMethod<String>('timeZone') ?? 'UTC';
+  Future<String> timeZone() async => kIsWeb ? browserTimeZone() : await const MethodChannel('cartcrew/device').invokeMethod<String>('timeZone') ?? 'UTC';
 }

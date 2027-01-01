@@ -30,6 +30,7 @@ dependencies:
   flutter_native_contact_picker: ^0.0.13
   shared_preferences: ^2.5.6
   crypto: ^3.0.8
+  http: ^1.6.0
   speech_to_text: ^7.5.0
 
 # A copy with one change: the published version refuses to run in release builds, which the demo is.

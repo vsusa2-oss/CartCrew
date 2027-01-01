@@ -90,7 +90,7 @@ class _AssistantCard extends StatelessWidget {
               if (a.usesServer)
                 FilledButton.icon(
                   onPressed: () {
-                    unawaited(Clipboard.setData(const ClipboardData(text: mcpServerUrl)));
+                    unawaited(Clipboard.setData(ClipboardData(text: mcpServerUrl)));
                     showMessage(context, 'Address copied');
                   },
                   icon: const Icon(Icons.copy), label: const Text('Copy CartCrew address'),

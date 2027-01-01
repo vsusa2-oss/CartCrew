@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'dart:convert';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -201,8 +202,10 @@ class Household {
   final String? photoUrl;
 }
 
-const publicUrl = String.fromEnvironment('PUBLIC_URL', defaultValue: 'https://cartcrew.app');
-const mcpServerUrl = '$publicUrl/mcp';
+const _publicUrl = String.fromEnvironment('PUBLIC_URL');
+/// In a browser CartCrew's own address is the one it was opened from.
+final publicUrl = _publicUrl.isNotEmpty ? _publicUrl : kIsWeb ? Uri.base.origin : 'https://cartcrew.app';
+final mcpServerUrl = '$publicUrl/mcp';
 
 enum Assistant {
   gemini('Gemini'),

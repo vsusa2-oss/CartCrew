@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_native_contact_picker/flutter_native_contact_picker.dart';
 import 'package:material_ui/material_ui.dart';
@@ -70,7 +71,7 @@ class _PhoneFieldState extends State<PhoneField> {
         controller: _text, autofocus: widget.autofocus, keyboardType: TextInputType.phone, autofillHints: const [AutofillHints.telephoneNumber],
         decoration: InputDecoration(
           labelText: 'Phone number',
-          suffixIcon: widget.contacts ? IconButton(tooltip: 'Pick from contacts', icon: const Icon(Icons.contacts_outlined), onPressed: _pick) : null,
+          suffixIcon: widget.contacts && !kIsWeb ? IconButton(tooltip: 'Pick from contacts', icon: const Icon(Icons.contacts_outlined), onPressed: _pick) : null,
         ),
         onChanged: (_) => _changed(),
       ),

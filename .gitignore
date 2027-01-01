@@ -5,3 +5,5 @@ functions/lib/
 *.log
 .firebase/
 .DS_Store
+dist/
+firestore-debug.log
