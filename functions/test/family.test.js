@@ -3,6 +3,7 @@
 // A case marked `todo` is a known bug: it is reported but doesn't block a release. Remove the mark with the fix.
 const { test, before, after } = require("node:test");
 const assert = require("node:assert/strict");
+const { isDeepStrictEqual } = require("node:util");
 process.env.GCLOUD_PROJECT ??= "demo-cartcrew";
 for (const line of require("node:fs").readFileSync(`${__dirname}/../secret.local.example`, "utf8").trim().split("\n")) {
   const [k, v] = line.split("=");
@@ -246,11 +247,18 @@ for (const f of FAMILIES) test(`${f.country} family`, async (t) => {
     await user(mum); await user(dad);
     await user(gran, { quietHours: { start: "00:00", end: "24:00", tz: "Asia/Kolkata" } });
     await admin.doc(`households/${mum.hid}/activityLogs/n1`).set({ type: "ITEM_ADDED", actorUid: mum.uid, actorName: "Mum", summary: "added Salt", itemId: "n", createdAt: Timestamp.now() });
-    await admin.doc(`notifyBatches/${mum.hid}`).set({ logIds: ["n1"] });
-    const m = getMessaging(), real = m.sendEachForMulticast, sent = [];
+    const m = getMessaging(), real = m.sendEachForMulticast;
+    let sent = [];
     m.sendEachForMulticast = async (x) => { sent.push(x); return { successCount: 1, responses: x.tokens.map(() => ({})) }; };
-    try { await fns.sendNotificationBatch.run({ data: { hid: mum.hid } }); } finally { m.sendEachForMulticast = real; }
-    assert.deepEqual(sent.map((x) => [x.tokens[0], x.notification.body]), [["token-Dad", "Mum added Salt"]]);
+    // Emulators have no task queue, so earlier activity may still be clearing the same batch in the background.
+    try {
+      await until("only Dad is told", async () => {
+        sent = [];
+        await admin.doc(`notifyBatches/${mum.hid}`).set({ logIds: ["n1"] });
+        await fns.sendNotificationBatch.run({ data: { hid: mum.hid } });
+        return isDeepStrictEqual(sent.map((x) => [x.tokens[0], x.notification.body]), [["token-Dad", "Mum added Salt"]]);
+      });
+    } finally { m.sendEachForMulticast = real; }
   });
 
   await step("a stranger sees and changes nothing", async () => {
