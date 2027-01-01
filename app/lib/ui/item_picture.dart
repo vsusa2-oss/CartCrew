@@ -1,5 +1,4 @@
 import 'package:material_ui/material_ui.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import '../data/app_state.dart';
 import '../data/models.dart';
@@ -30,7 +29,7 @@ class ItemPicture extends StatelessWidget {
     );
     Widget image(BoxFit fit, Widget fallback) => photoUrl != null
         ? Image.network(photoUrl!, fit: fit, errorBuilder: (_, _, _) => fallback)
-        : Image.memory(found!.bytes, fit: fit, gaplessPlayback: true, errorBuilder: (_, _, _) => fallback);
+        : Image.memory(found!, fit: fit, gaplessPlayback: true, errorBuilder: (_, _, _) => fallback);
     final has = photoUrl != null || found != null;
     final tile = ExcludeSemantics(child: SizedBox.square(dimension: size, child: ClipRRect(borderRadius: BorderRadius.circular(10), child: has ? image(BoxFit.cover, icon) : icon)));
     if (!has || !canOpen) return tile;
@@ -42,10 +41,11 @@ class ItemPicture extends StatelessWidget {
           context: context,
           builder: (context) => AlertDialog(
             title: Text(name),
-            content: ClipRRect(borderRadius: BorderRadius.circular(12), child: image(BoxFit.contain, const Icon(Icons.image_not_supported_outlined))),
+            content: Column(mainAxisSize: MainAxisSize.min, spacing: 8, children: [
+              ClipRRect(borderRadius: BorderRadius.circular(12), child: image(BoxFit.contain, const Icon(Icons.image_not_supported_outlined))),
+              if (found != null) Text('Example picture made by AI', style: Theme.of(context).textTheme.bodySmall),
+            ]),
             actions: [
-              // The photographers' licences ask for this.
-              if (found != null) TextButton(onPressed: () => launchUrl(Uri.parse(found.credit), mode: LaunchMode.externalApplication), child: const Text('Photo credit')),
               TextButton(onPressed: () => Navigator.pop(context), child: const Text('Close')),
             ],
           ),

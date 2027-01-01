@@ -8,6 +8,7 @@ import 'delete.dart';
 import 'item_card.dart';
 import 'quick_add.dart';
 import 'theme.dart';
+import 'store_badge.dart';
 import 'widgets.dart';
 
 class StoresTab extends StatelessWidget {

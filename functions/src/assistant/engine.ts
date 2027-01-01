@@ -37,6 +37,10 @@ const ALL = ["TO_BUY", "NOT_AVAILABLE", "BOUGHT", "NO_LONGER_NEEDED"] as const;
 type Row = { id: string; name: string; storeId: string; status: string; category: string; qty?: string | null; notes?: string | null; addedBy: string; boughtBy?: string | null; boughtAt?: Timestamp | null; updatedAt: Timestamp };
 type Stock = { id: string; name: string; category: string; preferredStoreId: string; lastBoughtBy: string; lastBoughtAt: Timestamp; inStock: boolean };
 
+/** shortcut: a US zone by the first digit of the ZIP code, an hour off near borders and in Hawaii. Store the home's zone if times are ever shown. */
+const zone = (country: string, postal: string) => country === "IN" ? "Asia/Kolkata" : country === "GB" ? "Europe/London"
+  : /^[0-4]/.test(postal) ? "America/New_York" : /^[567]/.test(postal) ? "America/Chicago" : /^8/.test(postal) ? "America/Denver" : "America/Los_Angeles";
+
 class Home {
   private constructor(readonly ctx: Ctx, readonly data: FirebaseFirestore.DocumentData, readonly stores: StoreRow[], readonly names: Map<string, string>) {}
   static async load(ctx: Ctx): Promise<Home> {
@@ -54,7 +58,8 @@ class Home {
   get ref() { return household(this.ctx.hid); }
   who = (uid?: string | null) => (uid === this.ctx.uid ? "you" : uid === "deleted" ? "a deleted member" : this.names.get(uid ?? "") ?? "a former member");
   storeName = (id: string) => this.stores.find((s) => s.id === id)?.name ?? (id === "any" ? "Any store" : "a store");
-  day = (t?: Timestamp | null) => (t ?? Timestamp.now()).toDate().toISOString().slice(0, 10);
+  /** The date where the home is, as 2026-12-31. */
+  day = (t?: Timestamp | null) => (t ?? Timestamp.now()).toDate().toLocaleDateString("en-CA", { timeZone: zone(this.data.country, this.data.postalCode) });
   async items(statuses: readonly string[]): Promise<Row[]> {
     // Lists of finished items grow forever, so only the latest ones are searched.
     const q = this.ref.collection("items").where("status", "in", statuses).orderBy("updatedAt", "desc").limit(500);
@@ -176,7 +181,7 @@ export const TOOLS = {
     description: "Mark an item as no longer needed. Only use permanent when the person says to delete it permanently; that can't be undone.",
     input: { item, store: store.optional(), permanent: z.boolean().default(false), ...write },
     async run(h, a) {
-      const i = await h.findItem(a.item, a.permanent ? ["TO_BUY", "NOT_AVAILABLE", "NO_LONGER_NEEDED"] : ["TO_BUY"], a.store);
+      const i = await h.findItem(a.item, a.permanent ? ["TO_BUY", "NOT_AVAILABLE", "NO_LONGER_NEEDED"] : ["TO_BUY", "NOT_AVAILABLE"], a.store);
       if (!a.permanent) {
         await h.move(i, "NO_LONGER_NEEDED");
         return { item: { ...h.view(i), status: "NO_LONGER_NEEDED" }, spoken: `Marked ${i.name} as no longer needed.` };

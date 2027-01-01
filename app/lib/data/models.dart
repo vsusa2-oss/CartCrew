@@ -116,13 +116,14 @@ class Store {
   Store.fromDoc(Doc d)
     : id = d.id,
       name = d.data()!['name'] as String? ?? '',
+      category = d.data()!['category'] as String? ?? 'store',
       away = d.data()!['away'] == true,
       distanceMeters = d.data()!['away'] == true ? null : (d.data()!['distanceMeters'] as num?)?.toInt(),
       placeId = d.data()!['source'] == 'places' ? d.data()!['placeId'] as String? : null,
       lat = (d.data()!['lat'] as num?)?.toDouble(),
       lng = (d.data()!['lng'] as num?)?.toDouble();
 
-  final String id, name;
+  final String id, name, category;
   final int? distanceMeters;
   final String? placeId;
 

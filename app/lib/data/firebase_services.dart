@@ -161,17 +161,19 @@ class FirebaseAuthService implements AuthService {
 class FirebaseApi implements Api {
   final _functions = FirebaseFunctions.instance;
 
-  Future<Map<String, Object?>> _call(String name, [Map<String, Object?> data = const {}]) async {
+  Future<Map<String, Object?>> _call(String name, [Map<String, Object?> data = const {}, int seconds = 30]) async {
     try {
-      final r = await _functions.httpsCallable(name, options: HttpsCallableOptions(timeout: const Duration(seconds: 30))).call<Object?>(data);
+      final r = await _functions.httpsCallable(name, options: HttpsCallableOptions(timeout: Duration(seconds: seconds))).call<Object?>(data);
       return (r.data as Map).cast<String, Object?>();
     } on FirebaseFunctionsException catch (e) {
       final details = e.details is Map ? e.details as Map : const {};
       // Functions write their messages for people, except for these two, which come from the SDK.
+      // On the web, the SDK adds the HTTP status to the end: "Try again. [503]".
+      final said = e.message?.replaceFirst(RegExp(r'\s*\[\d{3}\]$'), '');
       final message = switch (e.code) {
         'internal' || 'unknown' => 'Something went wrong. Try again.',
-        'unavailable' when e.message == null || e.message == 'UNAVAILABLE' => "You're offline. Connect and try again.",
-        _ => e.message ?? 'Something went wrong. Try again.',
+        'unavailable' when said == null || said == 'UNAVAILABLE' => "You're offline. Connect and try again.",
+        _ => said ?? 'Something went wrong. Try again.',
       };
       throw AppError(message, retryAfter: (details['retryAfter'] as num?)?.toInt(), code: details['reason'] as String? ?? e.code);
     } on PlatformException {
@@ -226,7 +228,7 @@ class FirebaseApi implements Api {
   }
 
   @override
-  Future<void> findPictures(List<String> names) => _call('findPictures', {'names': names});
+  Future<void> findPictures(List<String> names) => _call('findPictures', {'names': names}, 120);
 
   @override
   Future<void> disconnectAssistant(String id) => _call('disconnectAssistant', {'id': id});

@@ -14,7 +14,11 @@ Store? matchStore(String spoken, Iterable<Store> stores) {
 final _bullet = RegExp(r'^\s*(?:[-*•·]|\d+[.)]|\[.?\])\s*');
 final _lead = RegExp(r"^(?:please\s+)?(?:can you\s+)?(?:add|buy|purchase|order|get|grab|pick up|we need|i need|we're out of|need)\s+", caseSensitive: false);
 final _tail = RegExp(r'\s+(?:to|on|in)\s+(?:cartcrew|(?:my|the|our)\s+(?:shopping\s+)?list)[.!]?$', caseSensitive: false);
-final _qty = RegExp(r'^(\d+(?:[.,]\d+)?\s*(?:x|kg|g|lbs?|oz|l|ml|litres?|liters?|gallons?|packs?|boxe?s?|bottles?|cans?|bags?|dozen|rolls?)?)\s+(?:of\s+)?(.{2,})$', caseSensitive: false);
+const _units = r'(?:x|kgs?|kilos?|kilograms?|g|gms?|grams?|lbs?|pounds?|oz|ounces?|l|ml|litres?|liters?|gallons?|pints?|packs?|packets?|pkts?|boxe?s?|bottles?|cans?|tins?|jars?|'
+    r'tubes?|tubs?|cartons?|punnets?|bags?|sachets?|bunch(?:es)?|loaf|loaves|dozens?|rolls?)';
+/// "2 kg onions", "1/2 kg onions", and with words only before "of": "a loaf of bread", so that "a can opener" stays whole.
+final _qty = RegExp(
+  '^((?:\\d+(?:[.,/]\\d+)?|[½¼¾])\\s*$_units?(?=\\s)|(?:an?|half an?|half|one|two|three|four|five|six|seven|eight|nine|ten)\\s+$_units(?=\\s+of\\s))\\s+(?:of\\s+)?(.{2,})\$', caseSensitive: false);
 
 /// Places that are not a shop to remember.
 const _nowhere = {'home', 'store', 'shop', 'market', 'work', 'any store', 'online', 'once', 'all', 'least'};

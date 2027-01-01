@@ -104,10 +104,10 @@ class AppState extends ChangeNotifier {
 
   void finishDeletes() => [..._deletes.keys].forEach(_delete);
 
-  /// Generic product pictures, by stockId. Null means none yet, or still looking.
-  final _pictures = <String, ({Uint8List bytes, String credit})?>{};
+  /// Generic product pictures, by stockId. Null means none yet, or still being made.
+  final _pictures = <String, Uint8List?>{};
   final _unseen = <String>{};
-  ({Uint8List bytes, String credit})? picture(String name) {
+  Uint8List? picture(String name) {
     final id = stockIdFor(name);
     if (!_pictures.containsKey(id)) {
       _pictures[id] = null;
@@ -117,22 +117,22 @@ class AppState extends ChangeNotifier {
     return _pictures[id];
   }
 
+  /// Must match VERSION in functions/src/pictures.ts. Older pictures show until there is a new one.
+  static const pictureVersion = 3;
+
   Future<void> _loadPictures() async {
     final names = [..._unseen];
     _unseen.clear();
-    // Returns the names that have no picture yet.
+    // Returns the names that have no up-to-date picture yet.
     Future<List<String>> read(List<String> names, List<Source> from) async {
       final missing = <String>[];
       await Future.wait(names.map((name) async {
         final id = stockIdFor(name);
         for (final source in from) {
           try {
-            final d = await firestore().doc('pictures/$id').get(GetOptions(source: source));
-            // No picture last time: the server decides when to look again.
-            final bytes = d.data()?['bytes'];
-            if (bytes is! Blob) continue;
-            _pictures[id] = (bytes: bytes.bytes, credit: d.data()!['credit'] as String);
-            return;
+            final d = (await firestore().doc('pictures/$id').get(GetOptions(source: source))).data();
+            if (d?['bytes'] case final Blob b) _pictures[id] = b.bytes;
+            if (d?['bytes'] != null && d?['version'] == pictureVersion) return;
           } catch (_) {
             // Not on this phone yet, or offline.
           }
@@ -145,8 +145,9 @@ class AppState extends ChangeNotifier {
 
     final missing = await read(names, [Source.cache, Source.server]);
     if (!online) return;
-    for (var i = 0; i < missing.length; i += 40) {
-      final some = missing.skip(i).take(40).toList();
+    // A few at a time, so that pictures appear as they are made.
+    for (var i = 0; i < missing.length; i += 6) {
+      final some = missing.skip(i).take(6).toList();
       try {
         await api.findPictures(some);
         await read(some, [Source.server]);
@@ -155,6 +156,7 @@ class AppState extends ChangeNotifier {
       }
     }
   }
+
   Iterable<Item> withStatus(ItemStatus s) => items.where((i) => i.status == s);
   Iterable<Item> get boughtToday {
     final now = DateTime.now();

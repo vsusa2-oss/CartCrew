@@ -10,6 +10,12 @@ service cloud.firestore {
     function str(d, k, max) { return d[k] is string && d[k].size() <= max; }
     function optStr(d, k, max) { return d.get(k, null) == null || str(d, k, max); }
     function optUrl(d, k) { return d.get(k, null) == null || (str(d, k, 2000) && d[k].matches('^https?://.+')); }
+    // The same as POSTAL in functions/src/households.ts.
+    function postalOk(d) {
+      return str(d, 'postalCode', 10) && ((d.country == 'US' && d.postalCode.matches('^[0-9]{5}(-[0-9]{4})?$'))
+        || (d.country == 'GB' && d.postalCode.matches('^([A-Z]{1,2}[0-9][A-Z0-9]? ?[0-9][A-Z]{2}|GIR ?0AA)$'))
+        || (d.country == 'IN' && d.postalCode.matches('^[1-9][0-9]{2} ?[0-9]{3}$')));
+    }
     function validCategory(c) { return c in ['groceries', 'pharmacy', 'clothing', 'home', 'hardware', 'other']; }
 
     // phoneE164 must match the verified phone in the token; homeIds is set by Cloud Functions only.
@@ -38,7 +44,7 @@ service cloud.firestore {
       // plan, backupCode and invite counters are server-only.
       allow update: if isAdmin(hid) && changed().hasOnly(['name', 'photoUrl', 'country', 'postalCode', 'address'])
         && str(request.resource.data, 'name', 60) && request.resource.data.name.size() >= 2
-        && request.resource.data.country in ['US', 'GB', 'IN'] && str(request.resource.data, 'postalCode', 10)
+        && postalOk(request.resource.data)
         && optStr(request.resource.data, 'address', 200)
         && optUrl(request.resource.data, 'photoUrl');
       allow create, delete: if false;
@@ -113,10 +119,16 @@ service cloud.firestore {
             && str(d, 'name', 120) && str(d, 'nameLower', 150) && validCategory(d.category)
             && str(d, 'preferredStoreId', 300) && str(d, 'lastBoughtBy', 128) && d.inStock is bool;
         }
+        // Nobody can say that someone else bought a thing. Undo puts back the row from before the person's own purchase.
+        function bought(d) { return d.lastBoughtBy == uid() && d.lastBoughtAt == request.time; }
+        function creditOk(a, b) {
+          return !changed().hasAny(['lastBoughtBy', 'lastBoughtAt']) || bought(b)
+            || (a.lastBoughtBy == uid() && (b.get('lastBoughtAt', null) == null || b.lastBoughtAt <= a.lastBoughtAt));
+        }
         allow read: if isMember(hid);
-        allow create: if isMember(hid) && validStock(request.resource.data);
+        allow create: if isMember(hid) && validStock(request.resource.data) && bought(request.resource.data);
         // false -> false is refused so two offline restocks of one product create one list item.
-        allow update: if isMember(hid) && validStock(request.resource.data)
+        allow update: if isMember(hid) && validStock(request.resource.data) && creditOk(resource.data, request.resource.data)
           && (resource.data.inStock || request.resource.data.inStock);
         allow delete: if isMember(hid);
       }

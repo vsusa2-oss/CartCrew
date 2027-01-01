@@ -37,10 +37,9 @@ flowchart TB
   end
 
   subgraph outside["Outside services"]
-    wiki["Wikipedia<br/>product photos"]
-    osm["OpenStreetMap<br/>stores near a postal code"]
+    osm["OpenStreetMap<br/>postal codes, and stores if Google Maps fails"]
     twilio["Twilio<br/>invite texts, off until set up"]
-    places["Google Places<br/>off until set up"]
+    places["Google Maps<br/>stores near a postal code"]
   end
 
   android --> auth
@@ -63,10 +62,9 @@ flowchart TB
   push --> android
   calls --> ai
   calls --> osm
-  calls --> wiki
   gateway --> osm
   calls -.-> twilio
-  calls -.-> places
+  calls --> places
   secrets --> calls
 ```
 
@@ -84,7 +82,7 @@ Boxes marked "off until set up" are built but not in use.
 | Cloud Storage | Item, home and profile photos | `storage.rules` | For photos |
 | Callable functions | Anything a phone must not do alone: create homes, invite, join, change roles, delete accounts | `functions/src/households.ts` | Yes |
 | `planItems` | Turns a dish or spoken sentence into items, likely stores and a question when unclear | `functions/src/plan.ts` | For dishes and checks |
-| `findPictures` | Finds a generic photo for each product, such as a bowl of rice, and keeps a copy | `functions/src/pictures.ts` | For pictures |
+| `findPictures` | Makes a generic picture of each product with Gemini, such as a bowl of rice, and keeps it for everyone. At most 100 new ones a day | `functions/src/pictures.ts` | For pictures |
 | `getNearbyStores` | Finds stores near a postal code or a rounded location. After a home changes its address, it measures the home's stores again and marks those left behind, over 50 km away or in another country, so nothing offers them | `functions/src/stores.ts` | For store search |
 | Assistant gateway | Lets Gemini, Claude and ChatGPT use the list after someone approves them | `functions/src/assistant/` | For assistants |
 | Background functions | Activity feed, item counts, batched notifications, expired invites | `functions/src/activity.ts`, `households.ts` | Yes |
@@ -100,9 +98,8 @@ Boxes marked "off until set up" are built but not in use.
 | App | Storage | HTTPS | Firebase ID token, then storage rules |
 | App | Callable functions | HTTPS | Firebase ID token, then checks in the function |
 | Assistant | Gateway (`/mcp`, `/v1`) | HTTPS | OAuth access token, one hour, for the home the person has open |
-| Functions | Firestore, Storage, Messaging, Gemini | Google's network | The functions' own service account, no key file |
+| Functions | Firestore, Storage, Messaging, Gemini, Google Maps | Google's network | The functions' own service account, no key file |
 | Functions | OpenStreetMap | HTTPS | None. Only an area is sent |
-| Functions | Wikipedia | HTTPS | None. Only article titles are sent |
 | GitHub Actions | Google Cloud | HTTPS | Short-lived proof from GitHub, no stored key |
 
 ## 4. Data flows
@@ -186,19 +183,16 @@ sequenceDiagram
   participant D as Firestore
   participant F as findPictures
   participant G as Gemini on Google Cloud
-  participant W as Wikipedia
   A->>D: Picture for "biryani"?
   alt Someone needed it before
     D-->>A: Picture, kept on the phone for offline use
   else First time
     A->>F: Item names
-    F->>G: Which articles show these?
-    G-->>F: Article titles
-    F->>W: Main photo of each article
-    W-->>F: Photos and credit links
-    F->>G: Which photo shows it best?
-    G-->>F: The best one, or none
-    F->>D: Saves a copy
+    F->>G: What are these, and what do they look like?
+    G-->>F: A short description of each
+    F->>G: Draw it
+    G-->>F: Picture
+    F->>D: Saves a small copy
     A->>D: Reads the picture
   end
 ```

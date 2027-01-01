@@ -8,8 +8,8 @@ import '../data/models.dart';
 import '../data/parse_items.dart';
 import '../data/services.dart';
 import 'onboarding.dart' show currentPosition;
-import 'theme.dart';
 import 'voice.dart';
+import 'store_badge.dart';
 import 'widgets.dart';
 
 /// Adds an item, or edits [item].
@@ -294,7 +294,7 @@ class _StorePickerState extends State<_StorePicker> {
         if (nearby.isEmpty) const Padding(padding: EdgeInsets.symmetric(vertical: 16), child: Text('No more stores found here. Type a name to add your own.')),
         for (final s in nearby)
           ListTile(
-            contentPadding: EdgeInsets.zero, leading: CircleAvatar(backgroundColor: colorFor(s.name), child: const Icon(Icons.storefront, color: Colors.white)),
+            contentPadding: EdgeInsets.zero, leading: StoreBadge.named(s.name, s.category),
             title: Text(s.name), subtitle: Text(app.country.distance(s.distanceMeters)),
             onTap: () => Navigator.pop(context, app.lists!.addNearbyStore(s, app.stores)),
           ),
