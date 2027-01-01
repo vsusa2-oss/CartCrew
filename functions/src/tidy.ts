@@ -20,18 +20,21 @@ export async function tidyStores(hid: string) {
   const home = household(hid), stores = home.collection("stores");
   const combined = await db.runTransaction(async (tx) => {
     const live = (await tx.get(stores)).docs.filter((d) => d.id !== "any" && !d.get("mergedInto") && !d.get("separate"));
-    // A shop with a known place comes first, then the one in use, then the oldest. Shops left behind by a move stay apart.
-    live.sort((a, b) => Number(!point(a)) - Number(!point(b)) || (b.get("openCount") ?? 0) - (a.get("openCount") ?? 0) || a.createTime.toMillis() - b.createTime.toMillis());
+    // A shop with a known place comes first, then one near the home, then the one in use, then the oldest.
+    live.sort((a, b) => Number(!point(a)) - Number(!point(b)) || Number(!!a.get("away")) - Number(!!b.get("away")) || (b.get("openCount") ?? 0) - (a.get("openCount") ?? 0) || a.createTime.toMillis() - b.createTime.toMillis());
     const kept: Doc[] = [];
     for (const d of live) {
       const here = point(d);
-      const twins = kept.filter((k) => compact(k.get("name")) === compact(d.get("name")) && !!k.get("away") === !!d.get("away")
-        && (!here || metersBetween(here, point(k)!) <= SAME_PLACE));
+      const twins = kept.filter((k) => compact(k.get("name")) === compact(d.get("name"))
+        // A typed name has no place, so it can't be told from another with that name, unless that would hide a shop that is in use here.
+        && (here ? metersBetween(here, point(k)!) <= SAME_PLACE : !k.get("away") || !!d.get("away")));
       const twin = twins.sort((a, b) => (a.get("distanceMeters") ?? Infinity) - (b.get("distanceMeters") ?? Infinity))[0];
       if (!twin || !compact(d.get("name"))) { kept.push(d); continue; }
       tx.update(d.ref, { mergedInto: twin.id, away: true });
       tx.set(home.collection("storeMerges").doc(d.id), { into: twin.id, away: !!d.get("away"), itemIds: [], stockIds: [], done: false, at: FieldValue.serverTimestamp() });
     }
+    const left = kept.filter((d) => kept.some((k) => k !== d && compact(k.get("name")) === compact(d.get("name"))));
+    if (left.length) logger.info("Shops with one name kept apart", { shops: left.map((d) => `${d.get("source")} ${d.get("away") ? "away" : "near"} ${d.get("distanceMeters") ?? "no distance"}`).join("; ") });
     return live.length - kept.length;
   });
   if (combined) logger.info("Shops combined", { combined });
@@ -118,13 +121,13 @@ export const onStoreCreated = onDocumentCreated({ document: "households/{hid}/st
 /** Homes from before shops were combined, where shops could also stay hidden after moving away and back. Each is measured again and tidied once. shortcut: reads every home's flag, query for it when there are thousands. */
 export const tidyHomes = onSchedule({ schedule: "every 1 hours", secrets: [PLACES_API_KEY], timeoutSeconds: 300 }, async () => {
   for (const h of (await db.collection("households").select("tidied").get()).docs) {
-    if (h.get("tidied") === 3) continue;
+    if (h.get("tidied") === 4) continue;
     try {
       await h.ref.update({ area: FieldValue.delete() });
       await followHome(h.id, "tidyHomes");
       if (!String((await h.ref.get()).get("area")).endsWith("_unmeasured")) {
         await tidyItems(h.id);
-        await h.ref.update({ tidied: 3 });
+        await h.ref.update({ tidied: 4 });
       }
     } catch (e) {
       logger.error("Shops weren't combined", { error: String(e) });

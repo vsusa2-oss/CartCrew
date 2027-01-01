@@ -376,8 +376,11 @@ test("one shop entered twice becomes one, with every item, and can be taken apar
   await shop("typed", "DB world Foods");
   await shop("maps", "DB World foods", { source: "places", lat: 30.571, lng: -97.851, distanceMeters: 1000 });
   await shop("heb3", "HEB plus");
+  // Typed twice, once while the home was in another country.
+  await shop("bazaar", "Desi Bazaar", { country: "IN", away: true });
+  await shop("bazaar2", "Desi bazaar", { country: "US", away: false });
   const live = async () => (await stores.get()).docs.filter((d) => !d.get("mergedInto")).map((d) => d.id).sort();
-  await until(async () => (await live()).join() === "any,heb1,heb2,osm" && (await at("besan")) === "osm", "combined");
+  await until(async () => (await live()).join() === "any,bazaar2,heb1,heb2,osm" && (await at("besan")) === "osm", "combined");
   assert.equal((await stores.doc("heb3").get()).get("mergedInto"), "heb2");
   assert.equal((await h.collection("homeStock").doc("s").get()).get("preferredStoreId"), "osm");
   // A phone that was offline still sends an item to the entry that is gone.
@@ -393,8 +396,8 @@ test("one shop entered twice becomes one, with every item, and can be taken apar
   const real = globalThis.fetch;
   globalThis.fetch = async (url) => Response.json(String(url).includes("nominatim") ? [{ lat: "30.57", lon: "-97.85" }] : { elements: [] });
   try { await fns.tidyHomes.run({}); } finally { globalThis.fetch = real; }
-  assert.deepEqual(await live(), ["any", "heb1", "heb2", "maps", "osm", "other", "typed"]);
-  assert.equal((await h.get()).get("tidied"), 3);
+  assert.deepEqual(await live(), ["any", "bazaar2", "heb1", "heb2", "maps", "osm", "other", "typed"]);
+  assert.equal((await h.get()).get("tidied"), 4);
 });
 
 test("the same item from several people is on a list once, with every name and amount", async () => {
