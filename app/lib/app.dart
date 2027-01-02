@@ -71,7 +71,7 @@ class _Gate extends StatefulWidget {
 
 /// Every start opens with the welcome page. Signed in, it closes by itself after [_greeting].
 class _GateState extends State<_Gate> {
-  static const _greeting = Duration(seconds: 2);
+  static const _greeting = Duration(seconds: 4);
   bool _greeted = false, _done = false;
   late final Timer _timer = Timer(_greeting, () => setState(() => _greeted = true));
 

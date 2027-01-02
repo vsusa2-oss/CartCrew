@@ -51,10 +51,10 @@ Future<void> open(WidgetTester t, {bool sample = true, Size size = const Size(39
   if (!sample) await tap(t, find.text('Get started'));
 }
 
-/// The welcome page closes by itself after two seconds.
+/// The welcome page closes by itself after four seconds.
 Future<void> welcomed(WidgetTester t) async {
   await t.pumpAndSettle();
-  await t.pump(const Duration(seconds: 2));
+  await t.pump(const Duration(seconds: 4));
   await t.pumpAndSettle();
 }
 
@@ -493,7 +493,7 @@ void main() {
     for (final signedIn in [true, false]) {
       if (!signedIn) auth.become(null);
       await t.pumpWidget(CartCrewApp(key: UniqueKey(), state: app));
-      await t.pump(const Duration(milliseconds: 1500));
+      await t.pump(const Duration(milliseconds: 3500));
       expect([find.text('CartCrew').evaluate().length, find.text('Add item').evaluate().length, find.text('Get started').hitTestable().evaluate().length], [1, 0, signedIn ? 0 : 1]);
       await t.pump(const Duration(seconds: 3));
       await t.pumpAndSettle();
