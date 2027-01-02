@@ -334,7 +334,7 @@ async function family(browser, code) {
   }
   // Gemini can't be asked here, so its answers are filled in.
   const stockId = (name) => require("node:crypto").createHash("sha256").update(name).digest("hex").slice(0, 24); // as in functions/src/common.ts
-  for (const [name, aisle] of [["milk", "dairy"], ["eggs", "dairy"], ["ghee", "dairy"], ["bread", "bakery"]]) await db.doc(`aisles/${stockId(name)}`).set({ aisle, emoji: "🥛" });
+  for (const [name, aisle, emoji] of [["milk", "dairy", "🥛"], ["eggs", "dairy", "🥚"], ["ghee", "dairy", "🧈"], ["bread", "bakery", "🍞"]]) await db.doc(`aisles/${stockId(name)}`).set({ aisle, emoji });
   const browser = await chromium.launch();
   await Promise.all(Object.keys(HOMES).filter((c) => !ONLY || ONLY === c).map((c) => family(browser, c).catch((e) => { if (e.message !== "stopped") throw e; })));
   await browser.close();
