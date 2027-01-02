@@ -244,6 +244,37 @@ async function family(browser, code) {
     if (at.some((x, i) => x < 0 || x < at[i - 1])) throw new Error(`wrong order ${at}:\n${shown}`);
     await kid.back();
   });
+  await step("a product search that fails says so, and trying again shows the shops that sell it", async () => {
+    await kid.tab(/Stores/);
+    await kid.tap("Search a product in every shop");
+    await kid.type(/Search for a product/, "banana");
+    await kid.sees(/We couldn't search the shops just now/); // Gemini can't be asked here, so the answer is filled in from now on
+    const shop = (i) => ({ name: h.shops[i], category: "supermarket", distanceMeters: 1000 * (i + 1) });
+    const products = [{ name: "Bananas", category: "groceries", details: "Sold loose or as a bunch", emoji: "🍌", units: ["piece", "kg"], sizes: [], stores: [
+      { ...shop(0), id: `osm_${code}_0` }, { ...shop(2), placeId: `osm_${code}_2`, source: "osm", lat: h.center[0], lng: h.center[1] },
+    ] }];
+    await kid.page.route(/searchProducts/, (r) => r.request().method() === "OPTIONS" ? r.fallback() : r.fulfill({ headers: { "access-control-allow-origin": "*" }, json: { result: { products } } }));
+    await kid.tap("Try again");
+    await kid.sees(/Shops that usually sell it/);
+    await kid.shot("search");
+  });
+  await step("an amount is added at a shop from the search, and the family sees it", async () => {
+    await kid.tap(new RegExp(`Bananas[^]*${h.shops[2]}`));
+    await kid.sees("How much?");
+    await kid.tap("kg");
+    await kid.tap("More");
+    await kid.shot("amount");
+    await kid.tap(`Add 2 kg to ${h.shops[2]}`);
+    await kid.sees(/On the list · 2 kg/);
+    await kid.tap(new RegExp(`Bananas[^]*${h.shops[0]}`));
+    await kid.tap(`Add 1 piece to ${h.shops[0]}`);
+    await kid.sees("Already on another list");
+    await kid.tap(`Keep at ${h.shops[2]}`);
+    await kid.sees(/2 kg \+ 1 piece/);
+    await kid.back();
+    await mum.tab(/Stores/);
+    await mum.sees(new RegExp(`${h.shops[2]}[^]*Bananas`));
+  });
   await step("the activity list says who did what", async () => {
     await mum.tap(/^Activity/);
     await mum.sees(new RegExp(`Kid bought Bread at ${h.shops[0]}`));
@@ -303,7 +334,7 @@ async function family(browser, code) {
   }
   // Gemini can't be asked here, so its answers are filled in.
   const stockId = (name) => require("node:crypto").createHash("sha256").update(name).digest("hex").slice(0, 24); // as in functions/src/common.ts
-  for (const [name, aisle] of [["milk", "dairy"], ["eggs", "dairy"], ["ghee", "dairy"], ["bread", "bakery"]]) await db.doc(`aisles/${stockId(name)}`).set({ aisle, emoji: "🥛" });
+  for (const [name, aisle, emoji] of [["milk", "dairy", "🥛"], ["eggs", "dairy", "🥚"], ["ghee", "dairy", "🧈"], ["bread", "bakery", "🍞"]]) await db.doc(`aisles/${stockId(name)}`).set({ aisle, emoji });
   const browser = await chromium.launch();
   await Promise.all(Object.keys(HOMES).filter((c) => !ONLY || ONLY === c).map((c) => family(browser, c).catch((e) => { if (e.message !== "stopped") throw e; })));
   await browser.close();
