@@ -234,6 +234,15 @@ async function family(browser, code) {
     await kid.tap("Add to list");
     await kid.sees(/Added Bread to/);
   });
+  await step("a shop's list keeps similar things together, in shop order", async () => {
+    await kid.page.getByRole("group", { name: new RegExp(h.shops[1]) }).getByRole("button", { name: "Shop now" }).click();
+    await kid.sees("Bread & bakery · 1");
+    await kid.shot("aisles");
+    const shown = await kid.page.locator("flt-semantics-host").ariaSnapshot();
+    const at = ["Milk, eggs & dairy · 2", "Eggs Added by", "Milk Added by", "Bread & bakery · 1", "Bread Added by"].map((x) => shown.indexOf(x));
+    if (at.some((x, i) => x < 0 || x < at[i - 1])) throw new Error(`wrong order ${at}:\n${shown}`);
+    await kid.back();
+  });
   await step("the activity list says who did what", async () => {
     await mum.tap(/^Activity/);
     await mum.sees(new RegExp(`Kid bought Bread at ${h.shops[0]}`));
@@ -291,6 +300,9 @@ async function family(browser, code) {
       stores: shops.map((name, i) => ({ placeId: `osm_${country}_${i}`, name, category: "supermarket", source: "osm", lat: lat + (i + 1) / 100, lng })),
     });
   }
+  // Gemini can't be asked here, so its answers are filled in.
+  const stockId = (name) => require("node:crypto").createHash("sha256").update(name).digest("hex").slice(0, 24); // as in functions/src/common.ts
+  for (const [name, aisle] of [["milk", "dairy"], ["eggs", "dairy"], ["ghee", "dairy"], ["bread", "bakery"]]) await db.doc(`aisles/${stockId(name)}`).set({ aisle });
   const browser = await chromium.launch();
   await Promise.all(Object.keys(HOMES).filter((c) => !ONLY || ONLY === c).map((c) => family(browser, c).catch((e) => { if (e.message !== "stopped") throw e; })));
   await browser.close();
