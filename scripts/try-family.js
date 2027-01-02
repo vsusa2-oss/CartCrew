@@ -48,6 +48,7 @@ class Phone {
 
   async signUp(n) {
     const h = HOMES[this.home], tail = h.national(n).slice(-8);
+    await this.tap("Get started");
     if (this.home !== "US") await this.choose(/^Country/, h.dial);
     await this.type("Phone number", h.national(n));
     await this.tap("Text me a code");

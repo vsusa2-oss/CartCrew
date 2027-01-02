@@ -1,3 +1,5 @@
 <resources>
     <color name="ic_launcher_background">#0B6B47</color>
+    <!-- The wall in assets/welcome, so the start of the app runs into the welcome page. -->
+    <color name="welcome">#f2c377</color>
 </resources>

@@ -47,6 +47,14 @@ Future<void> open(WidgetTester t, {bool sample = true, Size size = const Size(39
   app = AppState(auth: auth, api: DemoApi(db, auth), device: DemoDevice(), prefs: await SharedPreferences.getInstance(), firestore: () => db);
   await t.pumpWidget(CartCrewApp(state: app));
   if (sample) auth.become(sampleAccount);
+  await welcomed(t);
+  if (!sample) await tap(t, find.text('Get started'));
+}
+
+/// The welcome page closes by itself after two seconds.
+Future<void> welcomed(WidgetTester t) async {
+  await t.pumpAndSettle();
+  await t.pump(const Duration(seconds: 2));
   await t.pumpAndSettle();
 }
 
@@ -151,7 +159,7 @@ void main() {
     app = AppState(auth: auth, api: DemoApi(db, auth), device: phone, prefs: await SharedPreferences.getInstance(), firestore: () => db);
     await t.pumpWidget(CartCrewApp(key: UniqueKey(), state: app));
     auth.become(sampleAccount);
-    await t.pumpAndSettle();
+    await welcomed(t);
     expect([find.text('Allow everything once').evaluate().length, phone.tokens], [1, 0]);
     await tap(t, find.text('Allow all'));
     expect([phone.asked, phone.tokens, app.askFirst], [1, 1, false]);
@@ -479,6 +487,35 @@ void main() {
     await tap(t, find.textContaining('All '));
     expect(find.textContaining('Bought by Priya (also tapped by Dev)'), findsOneWidget);
   });
+
+  testWidgets('every start shows the welcome page, and only newcomers get a button', (t) async {
+    await open(t);
+    for (final signedIn in [true, false]) {
+      if (!signedIn) auth.become(null);
+      await t.pumpWidget(CartCrewApp(key: UniqueKey(), state: app));
+      await t.pump(const Duration(milliseconds: 1500));
+      expect([find.text('CartCrew').evaluate().length, find.text('Add item').evaluate().length, find.text('Get started').hitTestable().evaluate().length], [1, 0, signedIn ? 0 : 1]);
+      await t.pump(const Duration(seconds: 3));
+      await t.pumpAndSettle();
+      expect([find.text('Add item').evaluate().length, find.text('Get started').hitTestable().evaluate().length], signedIn ? [1, 0] : [0, 1]);
+    }
+    await tap(t, find.text('Get started'));
+    expect(find.text('Text me a code'), findsOneWidget);
+  });
+
+  for (final (size, scale) in [(const Size(320, 568), 1.0), (const Size(390, 844), 2.0), (const Size(700, 340), 1.3), (const Size(1280, 800), 1.0)]) {
+    testWidgets('the welcome page fits at $size, text x$scale', (t) async {
+      final handle = t.ensureSemantics();
+      await open(t, size: size, textScale: scale);
+      auth.become(null);
+      await t.pumpWidget(CartCrewApp(key: UniqueKey(), state: app));
+      await welcomed(t);
+      expect(find.text('Get started').hitTestable(), findsOneWidget);
+      await expectLater(t, meetsGuideline(textContrastGuideline));
+      await expectLater(t, meetsGuideline(androidTapTargetGuideline));
+      handle.dispose();
+    });
+  }
 
   testWidgets('sign in by phone, name, create a home', (t) async {
     await open(t, sample: false);

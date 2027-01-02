@@ -11,6 +11,7 @@ import 'ui/stock_and_search.dart';
 import 'ui/stores_tab.dart';
 import 'ui/theme.dart';
 import 'ui/voice.dart';
+import 'ui/welcome.dart';
 
 class CartCrewApp extends StatefulWidget {
   const CartCrewApp({super.key, required this.state});
@@ -62,11 +63,42 @@ class _CartCrewAppState extends State<CartCrewApp> {
   );
 }
 
-class _Gate extends StatelessWidget {
+class _Gate extends StatefulWidget {
   const _Gate();
   @override
+  State<_Gate> createState() => _GateState();
+}
+
+/// Every start opens with the welcome page. Signed in, it closes by itself after [_greeting].
+class _GateState extends State<_Gate> {
+  static const _greeting = Duration(seconds: 2);
+  bool _greeted = false, _done = false;
+  late final Timer _timer = Timer(_greeting, () => setState(() => _greeted = true));
+
+  @override
+  void initState() {
+    super.initState();
+    _timer;
+  }
+
+  @override
+  void dispose() {
+    _timer.cancel();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final app = AppState.of(context);
+    final app = AppState.of(context), newcomer = app.started && app.account == null;
+    // A slow connection keeps the welcome page a little longer, instead of an empty screen.
+    _done = _done || (_greeted && !newcomer && (app.profile != null || app.failed));
+    return AnimatedSwitcher(
+      duration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : const Duration(milliseconds: 300),
+      child: _done ? _home(app) : WelcomeScreen(onStart: newcomer ? () => setState(() => _done = true) : null),
+    );
+  }
+
+  Widget _home(AppState app) {
     if (app.started && app.account == null) return const SignInScreen();
     final profile = app.profile;
     if (profile == null) {

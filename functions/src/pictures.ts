@@ -1,4 +1,3 @@
-import { drawWelcome } from "./welcome.js";
 import { logger } from "firebase-functions";
 import { onCall } from "firebase-functions/v2/https";
 import { onSchedule } from "firebase-functions/v2/scheduler";
@@ -55,7 +54,6 @@ const keep = (id: string, bytes: Buffer) => db.doc(`pictures/${id}`).set({ credi
 
 /** Makes the pictures that the busy model put off, a few at a time, until each one is there. */
 export const drawWaiting = onSchedule({ schedule: "every 5 minutes", timeoutSeconds: 280, memory: "512MiB" }, async () => {
-  await drawWelcome().catch((e) => logger.warn("No welcome picture yet", { error: String(e) }));
   const waiting = await db.collection("pictureQueue").where("next", "<=", Timestamp.now()).orderBy("next").limit(4).get();
   for (const d of waiting.docs) {
     try {
