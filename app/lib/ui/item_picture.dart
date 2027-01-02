@@ -3,10 +3,10 @@ import 'package:material_ui/material_ui.dart';
 import '../data/app_state.dart';
 import '../data/models.dart';
 
-/// The family's own photo, or else a generic picture of the product, or else an icon for its kind.
+/// The family's own photo, or else a generic picture of the product, or else an emoji that looks like it.
 class ItemPicture extends StatelessWidget {
-  const ItemPicture(this.name, this.category, {super.key, this.photoUrl, this.size = 52, this.canOpen = true});
-  final String name;
+  const ItemPicture(this.name, this.category, {super.key, this.photoUrl, this.size = 64, this.canOpen = true, this.emoji = ''});
+  final String name, emoji;
   final Category category;
   final String? photoUrl;
   final double size;
@@ -18,14 +18,7 @@ class ItemPicture extends StatelessWidget {
     final found = photoUrl == null ? AppState.of(context).picture(name) : null;
     final icon = ColoredBox(
       color: scheme.secondaryContainer,
-      child: Icon(switch (category) {
-        Category.groceries => Icons.local_grocery_store_outlined,
-        Category.pharmacy => Icons.medication_outlined,
-        Category.clothing => Icons.checkroom_outlined,
-        Category.home => Icons.chair_outlined,
-        Category.hardware => Icons.handyman_outlined,
-        Category.other => Icons.inventory_2_outlined,
-      }, size: size * .5, color: scheme.onSecondaryContainer),
+      child: Padding(padding: EdgeInsets.all(size * .08), child: FittedBox(child: Text(emoji.isEmpty ? AppState.of(context).emojiOf(name, category) : emoji, textScaler: TextScaler.noScaling))),
     );
     Widget image(BoxFit fit, Widget fallback) => photoUrl != null
         ? Image.network(photoUrl!, fit: fit, errorBuilder: (_, _, _) => fallback)

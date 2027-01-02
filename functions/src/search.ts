@@ -1,6 +1,7 @@
 import { logger } from "firebase-functions";
 import { onCall } from "firebase-functions/v2/https";
 import { z } from "zod";
+import { emoji } from "./aisles.js";
 import { CATEGORIES } from "./assistant/engine.js";
 import { HOUR, HttpsError, PLACES_API_KEY, rateLimit, requireString, requireUid } from "./common.js";
 import { gemini, shopsFor } from "./plan.js";
@@ -11,21 +12,27 @@ const RULES = `Someone searches for a product and wants to see every shop near t
 - "products" holds 1 to 5 products. If they typed one clear thing, such as banana or denim jacket, the first product is exactly that, and the others are its common varieties in their country, such as whole milk and 2% milk for milk. Add no varieties that people don't choose between. If they typed a broad word, such as clothes or medicine, list the 5 most commonly bought things of that kind.
 - Typing can be misspelt or in Hindi or another language. Work out what was meant, and write names in English letters, short, as on a shopping list, with no brand unless they typed one.
 - "details" is one plain fact of at most 12 words that helps to choose, true for the product in any shop, such as "Sold loose or as a bunch of 5 to 7". Never a price, a brand, a shop, an offer, or whether it's in stock. For medicine, only say what form it comes in, and give no advice.
+- "emoji" is the one emoji that looks most like the product itself: 🍌 for banana, 🥛 for milk, 🧥 for a jacket, 💊 for tablets. Never a cart, a basket or a letter.
 - "units" holds 1 to 4 ways people count it in shops in their country, the most usual first: bananas by piece, bunch, lb or kg; ointment by tube; clothes by piece.
 - "sizes" holds the usual sizes to choose from, in order, only for things bought by size, such as S, M, L, XL for a jacket, or Newborn, 1, 2, 3 for nappies. Otherwise leave it out.
-- "stores" holds the number of every listed store that really is likely to sell the product, judging by its name and kind. Banana: every supermarket, warehouse club and grocer, no clothes shop. Denim jacket: clothes and department stores, and big stores that sell clothes. Medicine: pharmacies, and big stores with a pharmacy. Leave out a store if you doubt it.
+- "stores" holds the number of every listed store that really is likely to sell that product, judging by its name and kind, decided again for each product:
+  - everyday food, such as banana or milk: every supermarket, warehouse club, big general store and grocer, and a corner shop only for basics such as milk. No clothes shop, and no pharmacy unless it's known to sell it.
+  - food of one cuisine, such as toor dal: grocers of that cuisine, and large supermarkets.
+  - clothes: shops that sell that kind of clothing, and big general stores. Not a shoe shop, a tailor's or an underwear shop for a denim jacket.
+  - medicine: pharmacies, and big stores or supermarkets known to have a pharmacy or a medicine aisle. Never a corner shop, a convenience store or a small grocer.
+  Leave out a store if you doubt it.
 - If it can't be bought in a shop, or makes no sense, leave "products" empty.`;
 const list = (items: object) => ({ type: "ARRAY", items });
 const SCHEMA = {
   type: "OBJECT", required: ["products"],
-  properties: { products: list({ type: "OBJECT", required: ["name", "category", "details", "units", "stores"], properties: {
-    name: { type: "STRING" }, category: { type: "STRING", enum: CATEGORIES }, details: { type: "STRING" },
+  properties: { products: list({ type: "OBJECT", required: ["name", "category", "details", "emoji", "units", "stores"], properties: {
+    name: { type: "STRING" }, category: { type: "STRING", enum: CATEGORIES }, details: { type: "STRING" }, emoji: { type: "STRING" },
     units: list({ type: "STRING", enum: UNITS }), sizes: list({ type: "STRING" }), stores: list({ type: "INTEGER" }),
   } }) },
 };
 const line = (max: number) => z.string().transform((s) => s.replace(/\s+/g, " ").trim().slice(0, max));
 const Answer = z.object({ products: z.array(z.object({
-  name: line(80), category: z.enum(CATEGORIES).catch("other"), details: line(120).catch(""),
+  name: line(80), category: z.enum(CATEGORIES).catch("other"), details: line(120).catch(""), emoji,
   units: z.array(z.string()).catch([]), sizes: z.array(line(20)).catch([]), stores: z.array(z.number()).catch([]),
 })) });
 

@@ -91,7 +91,7 @@ const FAMILIES = [
 const people = [];
 const person = async (f, name, n) => { const p = await new Person(name, f.phone(n)).signIn(); people.push(p); return p; };
 /** Saves a store search as if it had been made, because test machines don't ask the real map service. */
-const mapOf = (f) => Promise.all([8000, 12000].map((radiusMeters) => admin.doc(`storeCache/${f.country}_${f.postal.replace(/\s/g, "")}_${radiusMeters}`).set({
+const mapOf = (f) => Promise.all([8000, 12000].map((radiusMeters) => admin.doc(`storeCache/v2_${f.country}_${f.postal.replace(/\s/g, "")}_${radiusMeters}`).set({
   country: f.country, postalCode: f.postal, radiusMeters, center: f.center, expiresAt: Timestamp.fromMillis(Date.now() + 3_600_000),
   stores: f.shops.map((name, i) => ({ placeId: `osm_${f.country}_${i}`, name, category: i === 2 ? "pharmacy" : "supermarket", source: "osm", lat: f.center.lat + (i + 1) / 100, lng: f.center.lng })),
 })));

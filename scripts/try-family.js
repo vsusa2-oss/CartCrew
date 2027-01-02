@@ -295,14 +295,14 @@ async function family(browser, code) {
   await fetch(`http://127.0.0.1:8080/emulator/v1/projects/${project}/databases/(default)/documents`, { method: "DELETE" });
   await fetch(`http://127.0.0.1:9099/emulator/v1/projects/${project}/accounts`, { method: "DELETE" });
   for (const [country, { postal, center: [lat, lng], shops }] of Object.entries(HOMES)) {
-    await db.doc(`storeCache/${country}_${postal.replace(/\s/g, "")}_12000`).set({
+    await db.doc(`storeCache/v2_${country}_${postal.replace(/\s/g, "")}_12000`).set({
       country, postalCode: postal, radiusMeters: 12000, center: { lat, lng }, expiresAt: Timestamp.fromMillis(Date.now() + 3_600_000),
       stores: shops.map((name, i) => ({ placeId: `osm_${country}_${i}`, name, category: "supermarket", source: "osm", lat: lat + (i + 1) / 100, lng })),
     });
   }
   // Gemini can't be asked here, so its answers are filled in.
   const stockId = (name) => require("node:crypto").createHash("sha256").update(name).digest("hex").slice(0, 24); // as in functions/src/common.ts
-  for (const [name, aisle] of [["milk", "dairy"], ["eggs", "dairy"], ["ghee", "dairy"], ["bread", "bakery"]]) await db.doc(`aisles/${stockId(name)}`).set({ aisle });
+  for (const [name, aisle] of [["milk", "dairy"], ["eggs", "dairy"], ["ghee", "dairy"], ["bread", "bakery"]]) await db.doc(`aisles/${stockId(name)}`).set({ aisle, emoji: "🥛" });
   const browser = await chromium.launch();
   await Promise.all(Object.keys(HOMES).filter((c) => !ONLY || ONLY === c).map((c) => family(browser, c).catch((e) => { if (e.message !== "stopped") throw e; })));
   await browser.close();

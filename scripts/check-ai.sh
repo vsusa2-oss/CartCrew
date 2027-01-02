@@ -21,7 +21,7 @@ echo 'Recent store lookup problems:'
 gcloud logging read 'resource.labels.service_name=("getnearbystores" OR "planitems" OR "assistantgateway") severity>=WARNING jsonPayload.error:*' --project "$P" --limit 15 --freshness 12h \
   --format 'csv[no-heading](timestamp.date("%H:%M:%S"),jsonPayload.message,jsonPayload.error)' | cut -c1-300 || true
 # Generic names only. The pictures go in the log so that a person can look at them.
-N=(Rice Biryani Shoes 'Denim jacket' Clothes Paneer 'Garam masala' Milk 'Toilet paper' Paracetamol 'AA batteries' 'Kala chana' Coriander Atta 'Dish soap' 'T-shirt')
+N=(Banana Onions Bread Apples Rice Biryani Shoes 'Denim jacket' Clothes Paneer 'Garam masala' Milk 'Toilet paper' Paracetamol 'AA batteries' 'Kala chana' Coriander Atta 'Dish soap' 'T-shirt')
 curl -sS -m 130 "https://us-central1-$P.cloudfunctions.net/findPictures" -H "Authorization: Bearer $S" -H 'Content-Type: application/json' \
   -d "$(jq -cn '{data:{names:$ARGS.positional}}' --args "${N[@]}")" | jq -c '.result // .'
 echo 'Product search, from made-up homes that are deleted again:'
@@ -29,7 +29,7 @@ fn() { curl -sS -m 70 "https://us-central1-$P.cloudfunctions.net/$1" -H "Authori
 # Deleting the account deletes its homes too, and needs a sign-in from the last five minutes.
 sign_in() { S=$(curl -sS "$I/accounts:signInWithPassword?key=$K" -H 'Content-Type: application/json' -d "{\"email\":$(jq .email <<<"$U"),\"password\":\"$W\",\"returnSecureToken\":true}" | jq -r .idToken); echo "::add-mask::$S"; }
 trap 'sign_in; fn deleteAccount "{\"data\":{}}" | jq -c "if .result then \"Test homes deleted\" else . end"; api POST "$I/projects/$P/accounts:delete" "{\"localId\":\"$id\"}" >/dev/null || true' EXIT
-for at in 'US/78701/banana,milk,cloth,denim jacket,medicine,toor dal,asdfgh' 'IN/560001/banana,medicine'; do
+for at in 'US/78613/banana,milk,cloth,denim jacket,medicine,toor dal,asdfgh' 'IN/560001/banana,medicine'; do
   IFS=/ read -r c z qs <<<"$at"
   fn createHousehold "$(jq -cn --arg c "$c" --arg z "$z" '{data:{name:"Live check",country:$c,postalCode:$z}}')" | jq -r 'if .result then "Home made" else . end'
   IFS=, read -ra list <<<"$qs"

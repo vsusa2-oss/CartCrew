@@ -140,7 +140,7 @@ class _ResultCard extends StatelessWidget {
         child: Padding(
           padding: const EdgeInsets.all(12),
           child: Row(spacing: 12, children: [
-            ItemPicture(product.name, product.category, size: 76, canOpen: false),
+            ItemPicture(product.name, product.category, emoji: product.emoji, size: (MediaQuery.sizeOf(context).width * .28).clamp(80, 120), canOpen: false),
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 4, children: [
                 Text(product.name, style: theme.textTheme.titleMedium),
@@ -201,7 +201,7 @@ class _AmountSheetState extends State<_AmountSheet> {
       padding: EdgeInsets.fromLTRB(20, 0, 20, 20 + MediaQuery.viewInsetsOf(context).bottom),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, spacing: 14, children: [
         Row(spacing: 16, children: [
-          ItemPicture(p.name, p.category, size: 104),
+          ItemPicture(p.name, p.category, emoji: p.emoji, size: (MediaQuery.sizeOf(context).width * .36).clamp(104, 160)),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 6, children: [
               Text(p.name, style: theme.textTheme.titleLarge),

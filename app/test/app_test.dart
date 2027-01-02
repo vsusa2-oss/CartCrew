@@ -253,7 +253,7 @@ void main() {
   testWidgets('a generic picture shows for an item, and an icon until then', (t) async {
     await open(t);
     await tap(t, find.textContaining('H-E-B ·'));
-    expect(find.byIcon(Icons.local_grocery_store_outlined), findsWidgets);
+    expect(find.text('🥛'), findsOneWidget);
     final dot = base64Decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==');
     await db.doc('pictures/${stockIdFor('Rye bread')}').set({'bytes': Blob(dot), 'version': 3});
     app.lists!.add(name: 'Rye bread', storeId: 'heb', category: Category.groceries);
@@ -325,7 +325,7 @@ void main() {
     }
     await t.pumpAndSettle();
     expect([for (final i in app.byAisle(app.withStatus(ItemStatus.toBuy).where((i) => i.storeId == shop))) i.name], ['Carrots', 'Tomatoes', 'Basmati rice', 'Toor dal', 'Eggs', 'Milk']);
-    expect(jsonDecode(app.prefs.getString('aisles')!), containsPair(stockIdFor('Eggs'), 'dairy'));
+    expect(jsonDecode(app.prefs.getString('aisles')!), containsPair(stockIdFor('Eggs'), 'dairy 🥛'));
     await tap(t, find.textContaining('H-E-B ·'));
     await t.scrollUntilVisible(find.textContaining('Rice, dal, lentils & seeds · 2'), 120, scrollable: find.byType(Scrollable).last);
   });
@@ -501,6 +501,7 @@ void main() {
     for (final s in ['H-E-B', 'Costco', 'Target', 'Desi Bazaar', 'Walmart']) {
       expect(find.textContaining('$s · '), findsOneWidget);
     }
+    expect(find.text('🍌'), findsNWidgets(5)); // until there is a picture
     await tap(t, find.textContaining('Costco · '));
     await tap(t, find.text('lb'));
     await tap(t, find.byTooltip('More'));

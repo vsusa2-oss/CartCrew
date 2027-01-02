@@ -8,10 +8,13 @@ import { tidyStores } from "./tidy.js";
 type Store = { placeId: string; name: string; category: string; source: "places" | "osm"; lat: number; lng: number };
 type Point = { lat: number; lng: number };
 
-/** Each kind is asked for by itself, because Google answers with 20 places at most. Only main kinds count, or a mechanic can pass for a hardware store. */
-const KINDS = [
-  ["supermarket", "grocery_store", "warehouse_store", "asian_grocery_store", "convenience_store"], ["pharmacy", "drugstore"],
-  ["clothing_store", "shoe_store", "department_store", "discount_store"], ["hardware_store", "home_improvement_store", "electronics_store"],
+/**
+ * Each kind is asked for by itself, because Google answers with 20 places at most. Only main kinds count, or a mechanic can pass for a hardware store.
+ * The best-known food and general stores come first, or corner shops would use up the 20 places before Costco or Walmart.
+ */
+const KINDS: [by: "POPULARITY" | "DISTANCE", types: string[]][] = [
+  ["POPULARITY", ["supermarket", "grocery_store", "warehouse_store", "asian_grocery_store", "department_store", "discount_store"]], ["DISTANCE", ["grocery_store", "convenience_store"]],
+  ["DISTANCE", ["pharmacy", "drugstore"]], ["DISTANCE", ["clothing_store", "shoe_store"]], ["DISTANCE", ["hardware_store", "home_improvement_store", "electronics_store"]],
 ];
 export const UA = { "User-Agent": "CartCrew/1.0" };
 
@@ -64,9 +67,9 @@ async function locate(country: string, postal: string): Promise<Point> {
 const why = (e: any) => `${e}${e?.cause ? ` (${e.cause.code ?? e.cause})` : ""}`;
 
 async function fromPlaces(center: Point, radius: number): Promise<Store[]> {
-  await rateLimit("places:everyone", 40, DAY); // stays within the searches that Google gives for free each month
-  const found = await Promise.allSettled(KINDS.map((includedPrimaryTypes) => places("searchNearby", "places.id,places.displayName,places.primaryType,places.location", {
-    includedPrimaryTypes, maxResultCount: 20, rankPreference: "DISTANCE", locationRestriction: { circle: { center: { latitude: center.lat, longitude: center.lng }, radius } },
+  await rateLimit("places:everyone", 32, DAY); // stays within the searches that Google gives for free each month
+  const found = await Promise.allSettled(KINDS.map(([rankPreference, includedPrimaryTypes]) => places("searchNearby", "places.id,places.displayName,places.primaryType,places.location", {
+    includedPrimaryTypes, maxResultCount: 20, rankPreference, locationRestriction: { circle: { center: { latitude: center.lat, longitude: center.lng }, radius } },
   })));
   if (found.every((f) => f.status === "rejected")) throw (found[0] as PromiseRejectedResult).reason;
   const all = new Map<string, Store>();
@@ -149,16 +152,16 @@ export async function followHome(hid: string, uid: string) {
 }
 
 type Near = Store & { distanceMeters: number };
-const nearest = (stores: Near[]) => stores.slice(0, 40);
+const nearest = (stores: Near[]) => stores.slice(0, 80);
 /** The closest few of each kind, one per name, so a street of corner shops never hides the only clothes shop. */
 export function mixed(stores: Near[]): Near[] {
   const names = new Set<string>(), kinds = new Map<string, number>();
   return stores.filter((s) => {
     const n = kinds.get(s.category) ?? 0, name = s.name.toLowerCase();
-    if (n >= 6 || names.has(name)) return false;
+    if (n >= (s.category.includes("convenience") ? 6 : 12) || names.has(name)) return false;
     names.add(name); kinds.set(s.category, n + 1);
     return true;
-  }).slice(0, 50);
+  }).slice(0, 90);
 }
 
 /** `choose` gets every store found, nearest first. */
@@ -177,7 +180,7 @@ export async function lookupStores(uid: string, data: Record<string, any>, choos
   // GPS is rounded to about 1 km, so the cache is shared and holds nobody's exact position.
   const where = gps ? { lat: Math.round(lat * 100) / 100, lng: Math.round(lng * 100) / 100 } : null;
   const place = where ? `GPS_${where.lat}_${where.lng}` : postalCode.replace(/\s/g, "");
-  const ref = db.doc(`storeCache/${country}_${place}_${Math.round(radius)}`);
+  const ref = db.doc(`storeCache/v2_${country}_${place}_${Math.round(radius)}`);
   const reply = (center: Point, stores: Store[], cached: boolean) => ({
     cached, center,
     stores: choose(stores.map((s) => ({ ...s, distanceMeters: metersBetween(gps ? { lat, lng } : center, s) })).sort((a, b) => a.distanceMeters - b.distanceMeters)),

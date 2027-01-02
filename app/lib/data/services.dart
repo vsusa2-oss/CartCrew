@@ -56,7 +56,7 @@ abstract interface class Api {
   /// Finds generic pictures for these names and saves them under `pictures/`.
   Future<void> findPictures(List<String> names);
 
-  /// The [Aisle] name for each of up to 60 names, or null where there is none yet.
+  /// The [Aisle] name and an emoji for each of up to 60 names, such as "fruit 🍌", or null where there is no answer yet.
   Future<List<String?>> findAisles(List<String> names);
   Future<void> disconnectAssistant(String id);
   Future<String> uploadPhoto(Uint8List bytes);

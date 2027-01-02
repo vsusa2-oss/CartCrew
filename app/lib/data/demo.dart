@@ -181,22 +181,22 @@ class DemoApi implements Api {
     final heb = own('heb', 'H-E-B', 2900), costco = own('costco', 'Costco', 6760), target = own('target', 'Target', 7100), desi = own('desi', 'Desi Bazaar', 9800), cvs = own('cvs', 'CVS Pharmacy', 1770);
     final walmart = near('Walmart', 'supermarket', 4200), walgreens = near('Walgreens', 'pharmacy', 1900), ross = near('Ross Dress for Less', 'clothes', 5400);
     final food = [heb, costco, target, desi, walmart], clothes = [target, walmart, ross], medicine = [cvs, heb, target, walgreens, walmart];
-    Product p(String name, String category, String details, List<String> units, List<Json> stores, [List<String> sizes = const []]) =>
-        Product.fromJson({'name': name, 'category': category, 'details': details, 'units': units, 'sizes': sizes, 'stores': stores});
+    Product p(String emoji, String name, String category, String details, List<String> units, List<Json> stores, [List<String> sizes = const []]) =>
+        Product.fromJson({'emoji': emoji, 'name': name, 'category': category, 'details': details, 'units': units, 'sizes': sizes, 'stores': stores});
     final said = normalize(text);
     return [
-      if (said.startsWith('banana')) p('Bananas', 'groceries', 'Sold loose or as a bunch of 5 to 7', ['piece', 'bunch', 'lb'], food),
+      if (said.startsWith('banana')) p('🍌', 'Bananas', 'groceries', 'Sold loose or as a bunch of 5 to 7', ['piece', 'bunch', 'lb'], food),
       if (said == 'milk') ...[
-        p('Milk', 'groceries', 'Fresh, in a jug or carton', ['gallon', 'half gallon', 'carton'], food), p('Whole milk', 'groceries', 'Full fat, best for chai and curd', ['gallon', 'half gallon'], food),
-        p('Almond milk', 'groceries', 'Dairy free, sweetened or unsweetened', ['carton'], [heb, costco, target, walmart]),
+        p('🥛', 'Milk', 'groceries', 'Fresh, in a jug or carton', ['gallon', 'half gallon', 'carton'], food), p('🥛', 'Whole milk', 'groceries', 'Full fat, best for chai and curd', ['gallon', 'half gallon'], food),
+        p('🥛', 'Almond milk', 'groceries', 'Dairy free, sweetened or unsweetened', ['carton'], [heb, costco, target, walmart]),
       ],
       if (said.startsWith('cloth')) ...[
-        p('T-shirt', 'clothing', 'Short sleeves, plain or printed', ['piece', 'pack'], clothes, ['S', 'M', 'L', 'XL']), p('Jeans', 'clothing', 'Sold by waist and length', ['pair'], clothes, ['30', '32', '34', '36']),
+        p('👕', 'T-shirt', 'clothing', 'Short sleeves, plain or printed', ['piece', 'pack'], clothes, ['S', 'M', 'L', 'XL']), p('👖', 'Jeans', 'clothing', 'Sold by waist and length', ['pair'], clothes, ['30', '32', '34', '36']),
       ],
-      if (said == 'denim jacket') p('Denim jacket', 'clothing', 'Button front, usually cotton', ['piece'], clothes, ['S', 'M', 'L', 'XL']),
+      if (said == 'denim jacket') p('🧥', 'Denim jacket', 'clothing', 'Button front, usually cotton', ['piece'], clothes, ['S', 'M', 'L', 'XL']),
       if (said == 'medicine') ...[
-        p('Pain reliever', 'pharmacy', 'Tablets, capsules or liquid', ['box', 'bottle', 'strip'], medicine), p('Cough syrup', 'pharmacy', 'Liquid in a bottle', ['bottle'], medicine),
-        p('Antiseptic cream', 'pharmacy', 'Cream in a tube', ['tube'], medicine),
+        p('💊', 'Pain reliever', 'pharmacy', 'Tablets, capsules or liquid', ['box', 'bottle', 'strip'], medicine), p('🧴', 'Cough syrup', 'pharmacy', 'Liquid in a bottle', ['bottle'], medicine),
+        p('🧴', 'Antiseptic cream', 'pharmacy', 'Cream in a tube', ['tube'], medicine),
       ],
     ];
   }
@@ -232,7 +232,9 @@ class DemoApi implements Api {
 
   /// The demo has no Gemini, so it knows a few things only.
   @override
-  Future<List<String?>> findAisles(List<String> names) async => [for (final n in names) _aisles.entries.where((e) => e.value.contains(n)).firstOrNull?.key];
+  Future<List<String?>> findAisles(List<String> names) async => [
+    for (final n in names) if (_aisles.entries.where((e) => e.value.contains(n)).firstOrNull?.key case final k?) '$k ${Aisle.values.byName(k).emoji}' else null,
+  ];
   static const _aisles = {
     'vegetables': ['tomatoes', 'carrots', 'coriander', 'ginger', 'onions'],
     'staples': ['toor dal', 'basmati rice', 'atta', 'chia seeds'],

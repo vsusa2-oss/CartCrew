@@ -108,6 +108,7 @@ class AppState extends ChangeNotifier {
   /// Generic product pictures, by stockId. Null means none yet, or still being made.
   final _pictures = <String, Uint8List?>{};
   final _unseen = <String>{};
+  final _awaited = <String, StreamSubscription<Object?>>{};
   Uint8List? picture(String name) {
     final id = stockIdFor(name);
     if (!_pictures.containsKey(id)) {
@@ -146,36 +147,50 @@ class AppState extends ChangeNotifier {
 
     final missing = await read(names, [Source.cache, Source.server]);
     if (!online) return;
-    // A few at a time, so that pictures appear as they are made.
+    // Each picture shows the moment it is there, also when a busy picture model made the server put it off.
+    for (final name in missing) {
+      final id = stockIdFor(name);
+      _awaited[id] ??= firestore().doc('pictures/$id').snapshots().listen((d) {
+        if (d.data()?['bytes'] case final Blob b when d.data()?['version'] == pictureVersion) {
+          _pictures[id] = b.bytes;
+          _awaited.remove(id)?.cancel();
+          notifyListeners();
+        }
+      }, onError: (_) => _awaited.remove(id));
+    }
     for (var i = 0; i < missing.length; i += 6) {
       final some = missing.skip(i).take(6).toList();
       try {
         await api.findPictures(some);
-        await read(some, [Source.server]);
       } catch (_) {
-        // Pictures are a help. The icon stays until the next try.
+        // Pictures are a help. The emoji stays until the next try.
       }
     }
   }
 
-  /// Where Gemini said each thing stands in a shop, by stockId. Kept on the phone, because shops often have no signal.
+  /// Where Gemini said each thing stands in a shop, and an emoji that looks like it, such as "fruit 🍌", by stockId. Kept on the phone, because shops often have no signal.
   late final Map<String, String> _aisles = (jsonDecode(prefs.getString('aisles') ?? '{}') as Map).cast();
   final _sent = <String>{}, _unplaced = <String>{};
-  Aisle aisleOf(Item i) {
-    final known = _aisles[stockIdFor(i.name)];
-    if (known == null && online && _sent.add(i.nameLower)) {
+  List<String>? _place(String name) {
+    final known = _aisles[stockIdFor(name)]?.split(' '), key = normalize(name);
+    if ((known?.length ?? 0) < 2 && online && _sent.add(key)) {
       if (_unplaced.isEmpty) scheduleMicrotask(_findAisles);
-      _unplaced.add(i.nameLower);
+      _unplaced.add(key);
     }
-    return Aisle.values.asNameMap()[known] ??
-        switch (i.category) {
+    return known;
+  }
+
+  String emojiOf(String name, Category category) => _place(name)?.elementAtOrNull(1) ?? _aisle(name, category).emoji;
+  Aisle aisleOf(Item i) => _aisle(i.name, i.category);
+  Aisle _aisle(String name, Category category) =>
+        Aisle.values.asNameMap()[_place(name)?.first] ??
+        switch (category) {
           Category.pharmacy => Aisle.care,
           Category.clothing => Aisle.clothes,
           Category.home => Aisle.household,
           Category.hardware => Aisle.hardware,
           _ => Aisle.other,
         };
-  }
 
   Future<void> _findAisles() async {
     final all = [..._unplaced];
@@ -449,6 +464,11 @@ class AppState extends ChangeNotifier {
   }
 
   void _clearUser() {
+    for (final s in _awaited.values) {
+      unawaited(s.cancel());
+    }
+    _awaited.clear();
+    _pictures.removeWhere((_, bytes) => bytes == null); // asked for again after the next sign-in
     _watchOthers(const {});
     for (final s in _user) {
       unawaited(s.cancel());

@@ -114,27 +114,27 @@ abstract interface class Entry {
 
 /// Where things stand together in a shop, in the order a list shows them. Gemini chooses one for each item: see functions/src/aisles.ts.
 enum Aisle {
-  vegetables('Vegetables & herbs'),
-  fruit('Fruit'),
-  staples('Rice, dal, lentils & seeds'),
-  dairy('Milk, eggs & dairy'),
-  meat('Meat & fish'),
-  bakery('Bread & bakery'),
-  pantry('Pasta, cereal & tins'),
-  cooking('Spices, oil & sauces'),
-  snacks('Snacks & sweets'),
-  drinks('Drinks'),
-  frozen('Frozen'),
-  household('Cleaning & home'),
-  care('Health & personal care'),
-  baby('Baby & toys'),
-  pets('Pets'),
-  clothes('Clothes & shoes'),
-  hardware('Hardware & electronics'),
-  other('Other things');
+  vegetables('Vegetables & herbs', '🥬'),
+  fruit('Fruit', '🍎'),
+  staples('Rice, dal, lentils & seeds', '🍚'),
+  dairy('Milk, eggs & dairy', '🥛'),
+  meat('Meat & fish', '🍗'),
+  bakery('Bread & bakery', '🍞'),
+  pantry('Pasta, cereal & tins', '🥫'),
+  cooking('Spices, oil & sauces', '🧂'),
+  snacks('Snacks & sweets', '🍪'),
+  drinks('Drinks', '🧃'),
+  frozen('Frozen', '🧊'),
+  household('Cleaning & home', '🧽'),
+  care('Health & personal care', '🧴'),
+  baby('Baby & toys', '🍼'),
+  pets('Pets', '🐾'),
+  clothes('Clothes & shoes', '👕'),
+  hardware('Hardware & electronics', '🔧'),
+  other('Other things', '🛍️');
 
-  const Aisle(this.label);
-  final String label;
+  const Aisle(this.label, this.emoji);
+  final String label, emoji;
 }
 
 class Item implements Entry {
@@ -272,11 +272,12 @@ class Product {
   Product.fromJson(Json d)
     : name = d['name'] as String,
       details = d['details'] as String? ?? '',
+      emoji = d['emoji'] as String? ?? '',
       category = Category.values.asNameMap()[d['category']] ?? Category.other,
       units = (d['units'] as List? ?? const []).cast<String>(),
       sizes = (d['sizes'] as List? ?? const []).cast<String>(),
       stores = [for (final s in d['stores'] as List) LikelyStore.fromJson((s as Map).cast<String, Object?>())];
-  final String name, details;
+  final String name, details, emoji;
   final Category category;
   final List<String> units, sizes;
   final List<LikelyStore> stores;

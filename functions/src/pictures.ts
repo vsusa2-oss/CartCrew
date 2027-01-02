@@ -31,7 +31,7 @@ async function draw(what: string, most = 3): Promise<Buffer> {
 }
 
 async function ask(what: string, most: number): Promise<Buffer> {
-  const text = `A realistic studio product photo of ${what} The subject is centred, fully in view and fills most of a square picture, on a plain, very light warm background with soft light, so that it reads well as a tiny icon. No text, letters, labels, logos, brands, people or hands.`;
+  const text = `A realistic studio product photo of ${what} The subject is centred, fully in view and fills the square picture almost from edge to edge, on a plain, very light warm background with soft light, so that it reads well as a tiny icon. No text, letters, labels, logos, brands, people or hands.`;
   for (let tries = 1; ; tries++) {
     const url = `https://aiplatform.googleapis.com/v1/projects/${process.env.GCLOUD_PROJECT}/locations/global/publishers/google/models/${MODELS[(tries + 1) % 2]}:generateContent`;
     const res = await fetch(url, {

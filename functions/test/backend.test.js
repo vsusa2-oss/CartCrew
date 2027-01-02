@@ -232,7 +232,7 @@ test("store search falls back to OSM, then uses the cache", async () => {
     const one = await call("getNearbyStores", "ana", A, q);
     assert.deepEqual([one.cached, ...one.stores.map((s) => s.name)], [false, "CVS", "H-E-B"]);
     const two = await call("getNearbyStores", "ana", A, q);
-    assert.deepEqual([two.cached, calls], [true, 6]); // the postal code, Google's four kinds of store, then OSM
+    assert.deepEqual([two.cached, calls], [true, 7]); // the postal code, Google's five kinds of store, then OSM
     await fails(call("getNearbyStores", "ana", A, { country: "US", lat: 999, lng: 0 }), "invalid-argument");
     globalThis.fetch = async () => { throw new Error("down"); };
     await fails(call("getNearbyStores", "ana", A, { ...q, postalCode: "10001" }), "unavailable");
@@ -273,7 +273,7 @@ test("stores follow the home to a new address and back", async () => {
       assert.equal(init.headers.Authorization, "Bearer test");
       const b = JSON.parse(init.body);
       if (b.textQuery) { assert.equal(b.textQuery, "400050, India"); return Response.json({ places: [{ location: { latitude: 19.06, longitude: 72.83 } }] }); }
-      return Response.json(b.includedPrimaryTypes.includes("pharmacy") ? { places: [{ id: "p1", displayName: { text: "Noble Chemists" }, primaryType: "pharmacy", location: { latitude: 19.061, longitude: 72.831 } }] } : {});
+      return Response.json((b.rankPreference === "POPULARITY") !== b.includedPrimaryTypes.includes("warehouse_store") ? new Response("wrong order", { status: 400 }) : b.includedPrimaryTypes.includes("pharmacy") ? { places: [{ id: "p1", displayName: { text: "Noble Chemists" }, primaryType: "pharmacy", location: { latitude: 19.061, longitude: 72.831 } }] } : {});
     };
     const r = await call("getNearbyStores", "mover", A, { country: "IN", postalCode: "400050", radiusMeters: 12000 });
     assert.deepEqual([r.stores.map((s) => s.name), (await home.get()).get("area")], [["Noble Chemists"], "IN_400050"]);
@@ -324,10 +324,10 @@ test("similar things get an aisle once for everyone, and a bad answer is dropped
     return items ? Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify({ items }) }] } }] }) : new Response("no", { status: 503 });
   };
   try {
-    items = [{ number: 0, aisle: "staples" }, { number: 1, aisle: "dairy" }, { number: 2, aisle: "moon" }, { number: 9, aisle: "fruit" }];
-    assert.deepEqual((await call("findAisles", "ana", A, { names: ["Toor Dal", "Eggs", "Zzz", "eggs "] })).aisles, ["staples", "dairy", null, "dairy"]);
+    items = [{ number: 0, aisle: "staples", emoji: "pot" }, { number: 1, aisle: "dairy", emoji: "🥚" }, { number: 2, aisle: "moon", emoji: "🌙" }, { number: 9, aisle: "fruit" }];
+    assert.deepEqual((await call("findAisles", "ana", A, { names: ["Toor Dal", "Eggs", "Zzz", "eggs "] })), { places: ["staples", "dairy 🥚", null, "dairy 🥚"], aisles: ["staples", "dairy", null, "dairy"] });
     assert.deepEqual(asked[0], ["0: toor dal", "1: eggs", "2: zzz"]);
-    assert.deepEqual((await db.collection("aisles").get()).docs.map((d) => d.data()).sort((a, b) => a.aisle < b.aisle ? -1 : 1), [{ aisle: "dairy" }, { aisle: "staples" }]);
+    assert.deepEqual((await db.collection("aisles").get()).docs.map((d) => d.data()).sort((a, b) => a.aisle < b.aisle ? -1 : 1), [{ aisle: "dairy", emoji: "🥚" }, { aisle: "staples", emoji: "" }]);
     items = null; // Gemini is down: what is known still comes back
     assert.deepEqual((await call("findAisles", "ben", B, { names: ["eggs", "zzz"] })).aisles, ["dairy", null]);
     assert.deepEqual((await call("findAisles", "ben", B, { names: ["eggs"] })).aisles, ["dairy"]);
@@ -349,13 +349,13 @@ test("a product search lists every shop that sells it, the home's own first", as
     return products ? Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify({ products }) }] } }] }) : new Response("no", { status: 503 });
   };
   try {
-    products = [{ name: "bananas", category: "groceries", details: "Sold  loose", units: ["piece", "barrel", "lb", "lb"], stores: [1, 0, 1, 77] }, { name: "", category: "groceries", details: "", units: [], stores: [] }];
+    products = [{ name: "bananas", category: "groceries", details: "Sold  loose", emoji: " 🍌", units: ["piece", "barrel", "lb", "lb"], stores: [1, 0, 1, 77] }, { name: "", category: "groceries", details: "", units: [], stores: [] }];
     const r = await call("searchProducts", "ana", A, { text: "banana" });
     assert.match(asked.stores[0], /Desi Bazaar .*ours/);
     assert.ok(!JSON.stringify(asked).includes("78641"));
     assert.equal(r.products.length, 1);
     const { stores, ...p } = r.products[0];
-    assert.deepEqual(p, { name: "Bananas", category: "groceries", details: "Sold loose", units: ["piece", "lb"], sizes: [] });
+    assert.deepEqual(p, { name: "Bananas", category: "groceries", details: "Sold loose", emoji: "🍌", units: ["piece", "lb"], sizes: [] });
     assert.deepEqual(stores.map((s) => s.name), ["Desi Bazaar", "Walmart"]);
     products = null;
     await fails(call("searchProducts", "ana", A, { text: "banana" }), "unavailable");
