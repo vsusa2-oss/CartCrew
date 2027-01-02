@@ -24,10 +24,19 @@ gcloud logging read 'resource.labels.service_name=("getnearbystores" OR "planite
 N=(Rice Biryani Shoes 'Denim jacket' Clothes Paneer 'Garam masala' Milk 'Toilet paper' Paracetamol 'AA batteries' 'Kala chana' Coriander Atta 'Dish soap' 'T-shirt')
 curl -sS -m 130 "https://us-central1-$P.cloudfunctions.net/findPictures" -H "Authorization: Bearer $S" -H 'Content-Type: application/json' \
   -d "$(jq -cn '{data:{names:$ARGS.positional}}' --args "${N[@]}")" | jq -c '.result // .'
-echo 'Product search, for an account without a home, so without shops:'
-for q in banana milk cloth 'denim jacket' medicine 'toor dal' Crocin asdfgh; do
-  curl -sS -m 70 "https://us-central1-$P.cloudfunctions.net/searchProducts" -H "Authorization: Bearer $S" -H 'Content-Type: application/json' -d "$(jq -n --arg t "$q" '{data:{text:$t}}')" \
-    | jq -r --arg q "$q" '"== \($q)", (if .result then .result.products[] | "\(.name) | \(.category) | \(.details) | \(.units | join(", ")) | \(.sizes | join(", "))" else "failed: \(.)" end)' || echo "== $q: no answer"
+echo 'Product search, from made-up homes that are deleted again:'
+fn() { curl -sS -m 70 "https://us-central1-$P.cloudfunctions.net/$1" -H "Authorization: Bearer $S" -H 'Content-Type: application/json' -d "$2"; }
+# Deleting the account deletes its homes too, and needs a sign-in from the last five minutes.
+sign_in() { S=$(curl -sS "$I/accounts:signInWithPassword?key=$K" -H 'Content-Type: application/json' -d "{\"email\":$(jq .email <<<"$U"),\"password\":\"$W\",\"returnSecureToken\":true}" | jq -r .idToken); echo "::add-mask::$S"; }
+trap 'sign_in; fn deleteAccount "{\"data\":{}}" | jq -c "if .result then \"Test homes deleted\" else . end"; api POST "$I/projects/$P/accounts:delete" "{\"localId\":\"$id\"}" >/dev/null || true' EXIT
+for at in 'US/78701/banana,milk,cloth,denim jacket,medicine,toor dal,asdfgh' 'IN/560001/banana,medicine'; do
+  IFS=/ read -r c z qs <<<"$at"
+  fn createHousehold "$(jq -cn --arg c "$c" --arg z "$z" '{data:{name:"Live check",country:$c,postalCode:$z}}')" | jq -r 'if .result then "Home made" else . end'
+  IFS=, read -ra list <<<"$qs"
+  for q in "${list[@]}"; do
+    fn searchProducts "$(jq -cn --arg t "$q" '{data:{text:$t}}')" \
+      | jq -r --arg q "$q" --arg c "$c" '"== \($q) (\($c))", (if .result then .result.products[] | "\(.name) | \(.details) | \(.units | join(", ")) | sizes: \(.sizes | join(", ")) | \(.stores | length) shops: \(.stores | map(.name) | join(", "))" else "failed: \(.)" end)' || echo "== $q: no answer"
+  done
 done
 echo 'Where things stand in a shop:'
 G=(Tomatoes Coriander 'Coriander powder' Bhindi 'Curry leaves' Lemons Bananas 'Toor dal' 'Basmati rice' 'Chia seeds' 'Kala chana' Atta Besan Milk Eggs Paneer Dahi Ghee 'Almond milk' 'Coconut milk' 'Chicken thighs' Salmon Naan
