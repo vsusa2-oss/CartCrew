@@ -24,6 +24,12 @@ gcloud logging read 'resource.labels.service_name=("getnearbystores" OR "planite
 N=(Rice Biryani Shoes 'Denim jacket' Clothes Paneer 'Garam masala' Milk 'Toilet paper' Paracetamol 'AA batteries' 'Kala chana' Coriander Atta 'Dish soap' 'T-shirt')
 curl -sS -m 130 "https://us-central1-$P.cloudfunctions.net/findPictures" -H "Authorization: Bearer $S" -H 'Content-Type: application/json' \
   -d "$(jq -cn '{data:{names:$ARGS.positional}}' --args "${N[@]}")" | jq -c '.result // .'
+echo 'Where things stand in a shop:'
+G=(Tomatoes Coriander 'Coriander powder' Bhindi 'Curry leaves' Lemons Bananas 'Toor dal' 'Basmati rice' 'Chia seeds' 'Kala chana' Atta Besan Milk Eggs Paneer Dahi Ghee 'Almond milk' 'Coconut milk' 'Chicken thighs' Salmon Naan
+  Pasta Maggi 'Olive oil' 'Garam masala' Jaggery 'Peanut butter' 'Haldiram bhujia' Crisps 'Apple juice' Chai 'Ice cream' 'Frozen peas' 'Toilet paper' 'Dish soap' Paracetamol Nappies 'Cat food' 'Denim jacket' 'AA batteries' 'दूध' Asdfgh)
+curl -sS -m 70 "https://us-central1-$P.cloudfunctions.net/findAisles" -H "Authorization: Bearer $S" -H 'Content-Type: application/json' \
+  -d "$(jq -cn '{data:{names:$ARGS.positional}}' --args "${G[@]}")" \
+  | jq -r '(.result.aisles // error(tostring)) as $a | [$ARGS.positional, $a] | transpose | group_by(.[1])[] | "\(.[0][1] // "no answer"): \(map(.[0]) | join(", "))"' --args "${G[@]}"
 echo 'Recent picture lookups, without what was asked:'
 gcloud logging read 'resource.labels.service_name=("findpictures" OR "drawwaiting") (severity>=WARNING OR httpRequest.requestMethod="POST")' --project "$P" --limit 60 --freshness 6h \
   --format 'csv[no-heading](timestamp.date("%H:%M:%S"),severity,httpRequest.status,httpRequest.latency,jsonPayload.error,textPayload)' | cut -c1-300 || true

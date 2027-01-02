@@ -83,6 +83,7 @@ Boxes marked "off until set up" are built but not in use.
 | Callable functions | Anything a phone must not do alone: create homes, invite, join, change roles, delete accounts | `functions/src/households.ts` | Yes |
 | `planItems` | Turns a dish or spoken sentence into items, likely stores and a question when unclear | `functions/src/plan.ts` | For dishes and checks |
 | `findPictures` | Makes a generic picture of each product with Gemini, such as a bowl of rice, and keeps it for everyone. At most 100 new ones a day. When the image model is too busy, `drawWaiting` finishes the rest every five minutes | `functions/src/pictures.ts` | For pictures |
+| `findAisles` | Asks Gemini where each item stands in a shop, such as with the vegetables or with the milk and eggs, and keeps the answer for everyone. The app shows each shop's list in those groups and remembers them, so they work with no signal | `functions/src/aisles.ts` | For grouping |
 | `getNearbyStores` | Finds stores near a postal code or a rounded location. After a home changes its address, it measures the home's stores again and marks those left behind, over 50 km away or in another country, so nothing offers them | `functions/src/stores.ts` | For store search |
 | `onStoreCreated`, `tidyHomes`, `separateStores` | Keep one entry per shop: the same name, and within 500 m when both places are known. What moved is remembered, so an admin can separate them again | `functions/src/tidy.ts` | Yes |
 | Assistant gateway | Lets Gemini, Claude and ChatGPT use the list after someone approves them | `functions/src/assistant/` | For assistants |
@@ -276,6 +277,8 @@ erDiagram
 ```
 
 `pictures` holds the generic product photos. Any signed-in phone can open one, and only the server can add one.
+
+`aisles` holds the group of each thing, under a hash without its name. Only the server can read or write it.
 
 ### One entry for each thing
 

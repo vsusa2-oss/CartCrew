@@ -7,6 +7,7 @@ import 'package:cartcrew/data/demo.dart';
 import 'package:cartcrew/data/lists.dart';
 import 'package:cartcrew/data/models.dart';
 import 'package:cartcrew/data/parse_items.dart';
+import 'package:cartcrew/ui/item_card.dart';
 import 'package:cartcrew/ui/phone_field.dart';
 import 'package:cartcrew/ui/sign_in.dart';
 import 'package:cartcrew/ui/store_badge.dart';
@@ -65,6 +66,9 @@ Future<void> tap(WidgetTester t, Finder f) async {
   await t.tap(f.first);
   await t.pumpAndSettle();
 }
+
+/// Something on the card of one item.
+Finder on(String item, String what) => find.descendant(of: find.ancestor(of: find.text(item), matching: find.byType(ItemCard)), matching: find.text(what));
 
 Item named(String n) => app.items.firstWhere((i) => i.name == n);
 
@@ -188,7 +192,7 @@ void main() {
   testWidgets('bought updates home stock, and undo puts both back', (t) async {
     await open(t);
     await tap(t, find.textContaining('H-E-B ·'));
-    await tap(t, find.text('Bought'));
+    await tap(t, on('Milk', 'Bought'));
     expect(named('Milk').status, ItemStatus.bought);
     expect(named('Milk').alsoTappedBy, isEmpty);
     expect(app.stockFor('milk')!.inStock, isTrue);
@@ -214,7 +218,7 @@ void main() {
     Future<int> left() async => (await db.collection('households/sample/items').get()).docs.length;
     final before = await left();
     await tap(t, find.textContaining('H-E-B ·'));
-    await tap(t, find.text('Delete'));
+    await tap(t, on('Milk', 'Delete'));
     expect(app.items.any((i) => i.name == 'Milk'), isFalse);
     await tap(t, find.text('Undo'));
     await t.pump(const Duration(seconds: 7));
@@ -260,13 +264,13 @@ void main() {
   testWidgets('not here, then move to another store', (t) async {
     await open(t);
     await tap(t, find.textContaining('H-E-B ·'));
-    await tap(t, find.text('Not here'));
+    await tap(t, on('Milk', 'Not here'));
     expect(find.text('H-E-B'), findsOneWidget); // only the title: the shop that lacks it isn't offered
     await tap(t, find.text('Target'));
     expect([named('Milk').status, named('Milk').storeId], [ItemStatus.toBuy, 'target']);
     await tap(t, find.text('Undo'));
     expect([named('Milk').status, named('Milk').storeId], [ItemStatus.toBuy, 'heb']);
-    await tap(t, find.text('Not here'));
+    await tap(t, on('Milk', 'Not here'));
     await tap(t, find.text('Not available anywhere'));
     expect([named('Milk').status, named('Milk').storeId], [ItemStatus.notAvailable, anyStoreId]);
     expect(find.text('Milk'), findsNothing);
@@ -310,6 +314,19 @@ void main() {
     const food = Category.groceries, wear = Category.clothing;
     expect([sameKind('2%, For kheer', food, '2%', food), sameKind('2%', food, null, food), sameKind('2%', food, 'organic', food)], [true, true, false]);
     expect([sameKind('For kids', wear, null, wear), sameKind('Size M', wear, 'size m', wear)], [false, true]);
+  });
+
+  testWidgets('a shop shows similar things next to each other, and remembers where', (t) async {
+    await open(t);
+    final shop = named('Milk').storeId;
+    for (final n in ['Toor dal', 'Eggs', 'Carrots', 'Basmati rice']) {
+      app.addItem(name: n, storeId: shop, category: Category.groceries);
+    }
+    await t.pumpAndSettle();
+    expect([for (final i in app.byAisle(app.withStatus(ItemStatus.toBuy).where((i) => i.storeId == shop))) i.name], ['Carrots', 'Tomatoes', 'Basmati rice', 'Toor dal', 'Eggs', 'Milk']);
+    expect(jsonDecode(app.prefs.getString('aisles')!), containsPair(stockIdFor('Eggs'), 'dairy'));
+    await tap(t, find.textContaining('H-E-B ·'));
+    await t.scrollUntilVisible(find.textContaining('Rice, dal, lentils & seeds · 2'), 120, scrollable: find.byType(Scrollable).last);
   });
 
   testWidgets('the same item from two people shows once, and again after it is bought', (t) async {

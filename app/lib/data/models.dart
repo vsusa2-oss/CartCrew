@@ -112,6 +112,31 @@ abstract interface class Entry {
   String? get photoUrl;
 }
 
+/// Where things stand together in a shop, in the order a list shows them. Gemini chooses one for each item: see functions/src/aisles.ts.
+enum Aisle {
+  vegetables('Vegetables & herbs'),
+  fruit('Fruit'),
+  staples('Rice, dal, lentils & seeds'),
+  dairy('Milk, eggs & dairy'),
+  meat('Meat & fish'),
+  bakery('Bread & bakery'),
+  pantry('Pasta, cereal & tins'),
+  cooking('Spices, oil & sauces'),
+  snacks('Snacks & sweets'),
+  drinks('Drinks'),
+  frozen('Frozen'),
+  household('Cleaning & home'),
+  care('Health & personal care'),
+  baby('Baby & toys'),
+  pets('Pets'),
+  clothes('Clothes & shoes'),
+  hardware('Hardware & electronics'),
+  other('Other things');
+
+  const Aisle(this.label);
+  final String label;
+}
+
 class Item implements Entry {
   Item.fromDoc(Doc d) : this._(d.id, d.data()!, d.metadata.hasPendingWrites);
   Item._(this.id, Json d, this.pending)

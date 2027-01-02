@@ -159,6 +159,7 @@ async function family(browser, code) {
     await p.tap("Add item");
     await p.type("What do you need?", name);
     await p.tap("More stores");
+    await p.sees("Any store"); // the sheet is open, so the shops can be counted
     if (!(await p.button(new RegExp(shop)).count())) await p.tap(`Find stores near ${h.postal}`);
     await p.tap(new RegExp(shop));
     await p.tap("Add to list");

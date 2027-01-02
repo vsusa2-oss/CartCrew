@@ -184,7 +184,7 @@ class _ShopScreenState extends State<ShopScreen> {
   }
 
   List<Item> _all(AppState app) => app.items.where((i) => i.storeId == widget.storeId && (i.status != ItemStatus.bought || DateUtils.isSameDay(i.boughtAt, DateTime.now()))).toList();
-  List<Item> _shown(AppState app) => _all(app).where((i) => _filter == null || i.status == _filter).toList();
+  List<Item> _shown(AppState app) => app.byAisle(_all(app).where((i) => _filter == null || i.status == _filter));
 
   @override
   Widget build(BuildContext context) {
@@ -238,7 +238,21 @@ class _ShopScreenState extends State<ShopScreen> {
                 )
               : ListView.separated(
                   padding: const EdgeInsets.fromLTRB(16, 4, 16, 96), itemCount: shown.length, separatorBuilder: (_, _) => const SizedBox(height: 10),
-                  itemBuilder: (_, i) => ItemCard(shown[i], key: ValueKey(shown[i].id)),
+                  itemBuilder: (context, i) {
+                    final aisle = app.aisleOf(shown[i]);
+                    return Column(key: ValueKey(shown[i].id), crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                      if (i == 0 || aisle != app.aisleOf(shown[i - 1]))
+                        Padding(
+                          padding: EdgeInsets.only(top: i == 0 ? 0 : 12, bottom: 8),
+                          child: Semantics(
+                            container: true,
+                            header: true,
+                            child: Text('${aisle.label} · ${shown.where((x) => app.aisleOf(x) == aisle).length}', style: Theme.of(context).textTheme.titleMedium),
+                          ),
+                        ),
+                      ItemCard(shown[i]),
+                    ]);
+                  },
                 ),
         ),
       ]),

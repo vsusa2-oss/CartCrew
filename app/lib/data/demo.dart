@@ -202,6 +202,17 @@ class DemoApi implements Api {
   @override
   Future<void> findPictures(List<String> names) async {}
 
+  /// The demo has no Gemini, so it knows a few things only.
+  @override
+  Future<List<String?>> findAisles(List<String> names) async => [for (final n in names) _aisles.entries.where((e) => e.value.contains(n)).firstOrNull?.key];
+  static const _aisles = {
+    'vegetables': ['tomatoes', 'carrots', 'coriander', 'ginger', 'onions'],
+    'staples': ['toor dal', 'basmati rice', 'atta', 'chia seeds'],
+    'dairy': ['milk', 'eggs', 'paneer', 'yogurt'],
+    'cooking': ['olive oil', 'garam masala'],
+    'household': ['toilet paper', 'dish soap'],
+  };
+
   @override
   Future<void> disconnectAssistant(String id) => db.doc('users/$_uid/connectedApps/$id').update({'status': 'REVOKED'});
 

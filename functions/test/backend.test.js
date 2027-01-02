@@ -316,6 +316,26 @@ test("a dish becomes ingredients with likely stores, and bad answers are dropped
   } finally { globalThis.fetch = real; }
 });
 
+test("similar things get an aisle once for everyone, and a bad answer is dropped", async () => {
+  const real = globalThis.fetch; let asked = [], items;
+  google.token = async () => "test";
+  globalThis.fetch = async (_url, init) => {
+    asked.push(JSON.parse(JSON.parse(init.body).contents[0].parts[0].text).items);
+    return items ? Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify({ items }) }] } }] }) : new Response("no", { status: 503 });
+  };
+  try {
+    items = [{ number: 0, aisle: "staples" }, { number: 1, aisle: "dairy" }, { number: 2, aisle: "moon" }, { number: 9, aisle: "fruit" }];
+    assert.deepEqual((await call("findAisles", "ana", A, { names: ["Toor Dal", "Eggs", "Zzz", "eggs "] })).aisles, ["staples", "dairy", null, "dairy"]);
+    assert.deepEqual(asked[0], ["0: toor dal", "1: eggs", "2: zzz"]);
+    assert.deepEqual((await db.collection("aisles").get()).docs.map((d) => d.data()).sort((a, b) => a.aisle < b.aisle ? -1 : 1), [{ aisle: "dairy" }, { aisle: "staples" }]);
+    items = null; // Gemini is down: what is known still comes back
+    assert.deepEqual((await call("findAisles", "ben", B, { names: ["eggs", "zzz"] })).aisles, ["dairy", null]);
+    assert.deepEqual((await call("findAisles", "ben", B, { names: ["eggs"] })).aisles, ["dairy"]);
+    assert.equal(asked.length, 2);
+    await fails(call("findAisles", "ana", A, { names: Array(61).fill("x") }), "invalid-argument");
+  } finally { globalThis.fetch = real; }
+});
+
 test("a picture is made once for each thing, and misses are remembered for a week", async () => {
   const real = globalThis.fetch; let asks = 0, drawn = [], down = true;
   google.token = async () => "test";

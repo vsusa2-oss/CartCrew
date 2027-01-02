@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -156,6 +157,49 @@ class AppState extends ChangeNotifier {
       }
     }
   }
+
+  /// Where Gemini said each thing stands in a shop, by stockId. Kept on the phone, because shops often have no signal.
+  late final Map<String, String> _aisles = (jsonDecode(prefs.getString('aisles') ?? '{}') as Map).cast();
+  final _sent = <String>{}, _unplaced = <String>{};
+  Aisle aisleOf(Item i) {
+    final known = _aisles[stockIdFor(i.name)];
+    if (known == null && online && _sent.add(i.nameLower)) {
+      if (_unplaced.isEmpty) scheduleMicrotask(_findAisles);
+      _unplaced.add(i.nameLower);
+    }
+    return Aisle.values.asNameMap()[known] ??
+        switch (i.category) {
+          Category.pharmacy => Aisle.care,
+          Category.clothing => Aisle.clothes,
+          Category.home => Aisle.household,
+          Category.hardware => Aisle.hardware,
+          _ => Aisle.other,
+        };
+  }
+
+  Future<void> _findAisles() async {
+    final all = [..._unplaced];
+    _unplaced.clear();
+    for (var n = 0; n < all.length; n += 60) {
+      final names = all.skip(n).take(60).toList();
+      try {
+        for (final (k, aisle) in (await api.findAisles(names)).indexed) {
+          if (aisle != null) _aisles[stockIdFor(names[k])] = aisle;
+        }
+        await prefs.setString('aisles', jsonEncode(_aisles));
+        notifyListeners();
+      } catch (_) {
+        // The list still works, in fewer groups. The next start of the app asks again.
+      }
+    }
+  }
+
+  /// Similar things next to each other, as they stand in a shop.
+  List<Item> byAisle(Iterable<Item> items) => items.toList()
+    ..sort((a, b) {
+      final by = aisleOf(a).index.compareTo(aisleOf(b).index);
+      return by != 0 ? by : a.nameLower.compareTo(b.nameLower);
+    });
 
   Iterable<Item> withStatus(ItemStatus s) => items.where((i) => i.status == s);
   Iterable<Item> get boughtToday {
@@ -337,7 +381,10 @@ class AppState extends ChangeNotifier {
     });
     final items = home.collection('items');
     watch('open', items.where('status', whereIn: [ItemStatus.toBuy.code, ItemStatus.notAvailable.code]),
-        (d) => _open = Item.once(d.map(Item.fromDoc))..sort((a, b) => a.nameLower.compareTo(b.nameLower)));
+        (d) {
+      _open = Item.once(d.map(Item.fromDoc))..sort((a, b) => a.nameLower.compareTo(b.nameLower));
+      _open.forEach(aisleOf); // so that the groups are on the phone before the shop, where there may be no signal
+    });
     // shortcut: search and history cover the last 300 finished items, add server search when homes outgrow that.
     watch('history', items.where('status', whereIn: [ItemStatus.bought.code, ItemStatus.noLongerNeeded.code]).orderBy('updatedAt', descending: true).limit(300),
         (d) => _history = d.map(Item.fromDoc).toList());

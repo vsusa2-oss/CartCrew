@@ -234,6 +234,9 @@ class FirebaseApi implements Api {
   Future<void> findPictures(List<String> names) => _call('findPictures', {'names': names}, 120);
 
   @override
+  Future<List<String?>> findAisles(List<String> names) async => ((await _call('findAisles', {'names': names}))['aisles'] as List).cast<String?>();
+
+  @override
   Future<void> disconnectAssistant(String id) => _call('disconnectAssistant', {'id': id});
 
   @override
