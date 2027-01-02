@@ -14,12 +14,13 @@ const RULES = `Someone searches for a product and wants to see every shop near t
 - "details" is one plain fact of at most 12 words that helps to choose, true for the product in any shop, such as "Sold loose or as a bunch of 5 to 7". Never a price, a brand, a shop, an offer, or whether it's in stock. For medicine, only say what form it comes in, and give no advice.
 - "emoji" is the one emoji that looks most like the product itself: 🍌 for banana, 🥛 for milk, 🧥 for a jacket, 💊 for tablets. Never a cart, a basket or a letter.
 - "units" holds 1 to 4 ways people count it in shops in their country, the most usual first: bananas by piece, bunch, lb or kg; ointment by tube; clothes by piece.
-- "sizes" holds the usual sizes to choose from, in order, only for things bought by size, such as S, M, L, XL for a jacket, or Newborn, 1, 2, 3 for nappies. Otherwise leave it out.
+- "sizes" holds the usual sizes to choose from, in order, only for things bought by size, such as S, M, L, XL for a jacket, or Newborn, 1, 2, 3 for nappies. Never an amount that "units" already says, such as gallon for milk. Otherwise leave it out.
 - "stores" holds the number of every listed store that really is likely to sell that product, judging by its name and kind, decided again for each product:
   - everyday food, such as banana or milk: every supermarket, warehouse club, big general store and grocer, and a corner shop only for basics such as milk. No clothes shop, and no pharmacy unless it's known to sell it.
   - food of one cuisine, such as toor dal: grocers of that cuisine, and large supermarkets.
   - clothes: shops that sell that kind of clothing, and big general stores. Not a shoe shop, a tailor's or an underwear shop for a denim jacket.
   - medicine: pharmacies, and big stores or supermarkets known to have a pharmacy or a medicine aisle. Never a corner shop, a convenience store or a small grocer.
+  Leave out a name that is no such shop itself, whatever its kind says: a shopping centre or plaza, a clinic, a laboratory, a testing or vaccination site, an office, a lighting shop.
   Leave out a store if you doubt it.
 - If it can't be bought in a shop, or makes no sense, leave "products" empty.`;
 const list = (items: object) => ({ type: "ARRAY", items });
@@ -55,7 +56,7 @@ export const searchProducts = onCall({ secrets: [PLACES_API_KEY], timeoutSeconds
   return { products: found.products.filter((p) => p.name.length > 1).slice(0, 5).map((p) => ({
     ...p, name: p.name[0].toUpperCase() + p.name.slice(1),
     units: [...new Set(p.units.filter((u) => UNITS.includes(u)))].slice(0, 4),
-    sizes: [...new Set(p.sizes.filter(Boolean))].slice(0, 8),
+    sizes: [...new Set(p.sizes.filter((s) => s && !UNITS.includes(s.toLowerCase())))].slice(0, 8), // "1 gallon, size Pint" makes no sense
     stores: [...new Set(p.stores)].flatMap((n) => stores[n] ?? []).sort((a, b) => order(a) - order(b)).slice(0, 25),
   })) };
 });

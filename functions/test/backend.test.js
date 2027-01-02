@@ -350,13 +350,13 @@ test("a product search lists every shop that sells it, the home's own first", as
     return products ? Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify({ products }) }] } }] }) : new Response("no", { status: 503 });
   };
   try {
-    products = [{ name: "bananas", category: "groceries", details: "Sold  loose", emoji: " 🍌", units: ["piece", "barrel", "lb", "lb"], stores: [1, 0, 1, 77] }, { name: "", category: "groceries", details: "", units: [], stores: [] }];
+    products = [{ name: "bananas", category: "groceries", details: "Sold  loose", emoji: " 🍌", units: ["piece", "barrel", "lb", "lb"], sizes: ["Half Gallon", "Large"], stores: [1, 0, 1, 77] }, { name: "", category: "groceries", details: "", units: [], stores: [] }];
     const r = await call("searchProducts", "ana", A, { text: "banana" });
     assert.match(asked.stores[0], /Desi Bazaar .*ours/);
     assert.ok(!JSON.stringify(asked).includes("78641"));
     assert.equal(r.products.length, 1);
     const { stores, ...p } = r.products[0];
-    assert.deepEqual(p, { name: "Bananas", category: "groceries", details: "Sold loose", emoji: "🍌", units: ["piece", "lb"], sizes: [] });
+    assert.deepEqual(p, { name: "Bananas", category: "groceries", details: "Sold loose", emoji: "🍌", units: ["piece", "lb"], sizes: ["Large"] });
     assert.deepEqual(stores.map((s) => s.name), ["Desi Bazaar", "Walmart"]);
     products = null;
     await fails(call("searchProducts", "ana", A, { text: "banana" }), "unavailable");
