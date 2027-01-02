@@ -17,6 +17,8 @@ const SCHEMA = {
 const Answer = z.object({ items: z.array(z.object({ number: z.number(), kind: z.string().max(120).catch(""), draw: z.string().max(300).catch("") })) });
 /** The first is cheaper. Each has its own shared capacity, which is often used up, so the tries take turns. */
 const MODELS = ["gemini-3.1-flash-lite-image", "gemini-3.1-flash-image"];
+/** New pictures cost money, so the owner paused them on 2027-01-02. Set `on` to true to make them again: the queue is kept. Pictures already made still show. */
+export const making = { on: false };
 /** Each new picture costs 3 to 7 US cents, so this is also the most that pictures can cost in a day. */
 const PER_DAY = 100;
 /** Raise this to make new pictures for names that already have one. Must match pictureVersion in app/lib/data/app_state.dart. */
@@ -54,6 +56,7 @@ const keep = (id: string, bytes: Buffer) => db.doc(`pictures/${id}`).set({ credi
 
 /** Makes the pictures that the busy model put off, a few at a time, until each one is there. */
 export const drawWaiting = onSchedule({ schedule: "every 5 minutes", timeoutSeconds: 280, memory: "512MiB" }, async () => {
+  if (!making.on) return;
   const waiting = await db.collection("pictureQueue").where("next", "<=", Timestamp.now()).orderBy("next").limit(4).get();
   for (const d of waiting.docs) {
     try {
@@ -78,6 +81,7 @@ export const findPictures = onCall({ timeoutSeconds: 300, memory: "512MiB" }, as
   const uid = requireUid(req);
   const given = req.data?.names;
   if (!Array.isArray(given) || given.length > 40 || !given.every((n) => typeof n === "string" && n.length <= 150)) throw new HttpsError("invalid-argument", "Send up to 40 names.");
+  if (!making.on) return { found: 0 };
   const all = [...new Set((given as string[]).map(normalize))].filter((n) => n.length > 1);
   const ref = (n: string) => db.doc(`pictures/${stockId(n)}`);
   const known = all.length ? await db.getAll(...all.map(ref), { fieldMask: ["missedAt", "version"] }) : [];

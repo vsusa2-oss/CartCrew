@@ -83,7 +83,7 @@ Boxes marked "off until set up" are built but not in use.
 | Callable functions | Anything a phone must not do alone: create homes, invite, join, change roles, delete accounts | `functions/src/households.ts` | Yes |
 | `planItems` | Turns a dish or spoken sentence into items, likely stores and a question when unclear | `functions/src/plan.ts` | For dishes and checks |
 | `searchProducts` | For a search such as "banana" or "medicine", asks Gemini which nearby shops usually sell it, in which units and sizes. It knows what a kind of shop sells, not what is on a shop's shelves, and the app says so. Saves nothing | `functions/src/search.ts` | For product search |
-| `findPictures` | Makes a generic picture of each product with Gemini, such as a bowl of rice, and keeps it for everyone. At most 100 new ones a day. When the image model is too busy, `drawWaiting` finishes the rest every five minutes | `functions/src/pictures.ts` | For pictures |
+| `findPictures` | Makes a generic picture of each product with Gemini, such as a bowl of rice, and keeps it for everyone. **Paused since 2 January 2027** because each new one costs money: `making` in the file switches it back on, at most 100 a day. Pictures already made still show. When the image model is too busy, `drawWaiting` finishes the rest every five minutes | `functions/src/pictures.ts` | For pictures |
 | `findAisles` | Asks Gemini where each item stands in a shop, such as with the vegetables or with the milk and eggs, and keeps the answer for everyone, with an emoji that stands in until there is a picture. The app shows each shop's list in those groups and remembers them, so they work with no signal | `functions/src/aisles.ts` | For grouping |
 | `getNearbyStores` | Finds stores near a postal code or a rounded location. After a home changes its address, it measures the home's stores again and marks those left behind, over 50 km away or in another country, so nothing offers them | `functions/src/stores.ts` | For store search |
 | `onStoreCreated`, `tidyHomes`, `separateStores` | Keep one entry per shop: the same name, and within 500 m when both places are known. What moved is remembered, so an admin can separate them again | `functions/src/tidy.ts` | Yes |
@@ -179,6 +179,8 @@ sequenceDiagram
 ```
 
 ### Showing a picture of an item
+
+Making new pictures is paused, so today the app stops at the first step: it shows the picture if there is one, and otherwise an emoji.
 
 ```mermaid
 sequenceDiagram

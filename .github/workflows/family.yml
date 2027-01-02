@@ -28,6 +28,9 @@ jobs:
           "$RUNNER_TEMP/pw/node_modules/.bin/playwright" install --with-deps chromium
       - run: functions/node_modules/.bin/firebase emulators:exec --project demo-cartcrew --only auth,firestore,functions 'node scripts/try-family.js'
         env: { WEB: app/build/web, NODE_PATH: "${{ runner.temp }}/pw/node_modules" }
+      # Made-up homes only. For looking at the screen where files can't be downloaded.
+      - if: always()
+        run: echo "shot|$(base64 -w0 "$(ls family-shots/*[uU][sS]*aisles* | head -1)")"
       - if: always()
         uses: actions/upload-artifact@v7
         with: { name: family-screens, path: family-shots }

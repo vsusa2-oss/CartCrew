@@ -10,7 +10,7 @@ Everyone in the home sees the same list, live. Say "butter chicken" and CartCrew
 
 - **Shared lists by store**, with what is already at home.
 - **Add by voice or typing.** Name a dish to get its ingredients, or an item to get likely stores nearby. CartCrew asks when it isn't sure what you meant.
-- **A picture for each item**, so the right thing is easy to spot.
+- **A picture or a symbol for each item**, such as 🍌, so the right thing is easy to spot.
 - **Similar things together.** Each shop's list is grouped the way a shop is: vegetables, then rice, dal and lentils, then milk and eggs, and so on.
 - **Search a product in every shop.** Type banana, denim jacket or medicine, see the nearby shops that usually sell it, and add 2 pieces, 300 g or 1 tube. No prices or stock levels, because shops don't share them.
 - **Delete** one item, several, or the whole list.
@@ -44,7 +44,7 @@ CartCrew is a test version for now. Please read [Your information](#your-informa
 
 **What leaves CartCrew**
 - What you say or type to look up items goes to Gemini on Google Cloud, without your name, phone number or address.
-- Item names go to Gemini, which makes a generic picture of the thing and decides which group it belongs to. Your name, phone number and home are never sent with them.
+- Item names go to Gemini, which chooses a symbol for the thing and the group it belongs to. Your name, phone number and home are never sent with them.
 - Store searches send only a postal code, or a location rounded to about 1 km.
 - Your phone or browser turns speech into text. CartCrew receives only the text.
 

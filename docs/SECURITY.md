@@ -49,7 +49,7 @@ The app itself is never trusted. Someone who changes the app, or skips it, meets
 | What you say or type to look up a dish | Sent to Gemini in CartCrew's own Google Cloud project, with country, store names and distances. No name, phone or address is added | Not saved by CartCrew. Google handles it under its Cloud terms | Not saved by CartCrew |
 | What you type to search a product | Sent to Gemini in CartCrew's own Google Cloud project, with country, store names and distances. No name, phone or address is added | Not saved by CartCrew. Google handles it under its Cloud terms | Not saved by CartCrew |
 | Phone number and network address, for limits | Nobody | Only as a hash, to count attempts | About a day after the limit ends |
-| Item names, for pictures | Sent to Gemini in CartCrew's own Google Cloud project, without a name, phone or home. A Gemini image model then makes the picture from a short description of the thing | The picture is kept under a hash, and shared by all homes | Kept |
+| Item names, for pictures (paused since 2 January 2027, so not sent now) | Sent to Gemini in CartCrew's own Google Cloud project, without a name, phone or home. A Gemini image model then makes the picture from a short description of the thing | The picture is kept under a hash, and shared by all homes | Kept |
 | Item names, to group similar things | Sent to Gemini in CartCrew's own Google Cloud project, without a name, phone or home | Only the group, such as "dairy", under a hash. Shared by all homes | Kept, because it names no one |
 | Passwords | There are none | | |
 

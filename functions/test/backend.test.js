@@ -11,6 +11,7 @@ const { db, stockId, maskPhone, Timestamp } = require("../lib/common.js");
 const { summarize, inQuietHours } = require("../lib/activity.js");
 const { metersBetween } = require("../lib/stores.js");
 const { google } = require("../lib/plan.js");
+const { drawWaiting, making } = require("../lib/pictures.js");
 
 const A = "+15125550100", B = "+15125550101", C = "+15125550102";
 const as = (uid, phone, data, extra = {}) => ({ data, auth: { uid, token: { phone_number: phone, auth_time: Date.now() / 1000, ...extra } } });
@@ -364,6 +365,10 @@ test("a product search lists every shop that sells it, the home's own first", as
 });
 
 test("a picture is made once for each thing, and misses are remembered for a week", async () => {
+  const paid = globalThis.fetch;
+  globalThis.fetch = async () => { throw new Error("asked while paused"); };
+  try { assert.deepEqual(await call("findPictures", "ana", A, { names: ["Banana"] }), { found: 0 }); await drawWaiting.run({}); } finally { globalThis.fetch = paid; }
+  making.on = true;
   const real = globalThis.fetch; let asks = 0, drawn = [], down = true;
   google.token = async () => "test";
   const png = await require("sharp")({ create: { width: 64, height: 64, channels: 3, background: "#336699" } }).png().toBuffer();

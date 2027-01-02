@@ -64,5 +64,5 @@ export const findAisles = onCall(async (req) => {
     }
   }
   const places = (given as string[]).map((n) => found.get(normalize(n)) ?? null);
-  return { places, aisles: places.map((p) => p?.split(" ")[0] ?? null) }; // `aisles` is for apps up to build 65
+  return { places, aisles: places.map((p) => p?.split(" ")[0] ?? null) }; // `aisles` is for apps up to build 67
 });
