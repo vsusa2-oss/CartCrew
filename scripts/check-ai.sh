@@ -32,6 +32,9 @@ for n in "${N[@]}"; do
   h=$(printf %s "${n,,}" | sha256sum | cut -c1-24)
   curl -sS -H "Authorization: Bearer $S" "https://firestore.googleapis.com/v1/projects/$P/databases/(default)/documents/pictures/$h" | jq -r --arg n "$n" '"picture|\($n)|\(.fields.credit.stringValue // .error.status // "no photo")|\(.fields.bytes.bytesValue // "")"' || echo "picture|$n|missing|"
 done
+for n in tall1 tall2 wide; do
+  curl -sS -H "Authorization: Bearer $S" "https://firestore.googleapis.com/v1/projects/$P/databases/(default)/documents/pictures/welcome-$n" | jq -r --arg n "$n" '"welcome|\($n)|" + (((.fields.bytes.bytesValue // "") | [scan(".{1,50000}")])[])' || true
+done
 echo '::endgroup::'
 for try in 1 2 3; do
   R=$(curl -sS -m 70 "https://us-central1-$P.cloudfunctions.net/planItems" -H "Authorization: Bearer $S" -H 'Content-Type: application/json' -d '{"data":{"text":"purchase butter chicken and get a denim jacket"}}')
