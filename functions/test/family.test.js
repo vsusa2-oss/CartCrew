@@ -371,6 +371,7 @@ for (const f of FAMILIES) test(`${f.country}: several people want the same thing
     assert.deepEqual(new Set([milk.addedBy, ...milk.askedBy]), new Set([mum.uid, dad.uid, kid.uid]));
     assert.deepEqual(milk.qty.split(" + ").sort(), ["1 litre", "2 litres"]);
     await until("counted once", async () => (await kid.get(`stores/${a.placeId}`)).openCount === 1);
+    assert.equal((await kid.say("search_items", { query: "milk" })).results.length, 1);
   });
   await step("a local name in its own script is matched too", async () => {
     await mum.add(f.item, a.placeId); await kid.add(f.item, a.placeId);

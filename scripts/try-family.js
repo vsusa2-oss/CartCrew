@@ -170,6 +170,12 @@ async function family(browser, code) {
     await mum.tap("Shop now");
     await mum.sees(/Added by (you and Kid|Kid and you)/);
     await mum.shot("same-item");
+    await mum.tap(/^All/);
+    await mum.sees(/Added by (you and Kid|Kid and you)/);
+    await mum.shot("same-item-all");
+    const shown = await mum.page.locator("flt-semantics-host").ariaSnapshot();
+    if ((shown.match(/Added by/g) ?? []).length !== 1) throw new Error(`Milk should show once:\n${shown}`);
+    await mum.tap(/^To buy/);
   });
   await step("the same thing for another shop asks first", async () => {
     await put(kid, "Milk", h.shops[1]);
@@ -187,6 +193,21 @@ async function family(browser, code) {
     await mum.back();
     await mum.sees(/2 items/);
   });
+  await step("bought at both shops, then not available anywhere", async () => {
+    await put(kid, "Milk", h.shops[0]);
+    await kid.tap("Buy it at both");
+    await mum.sees(/1 item(?!s)/);
+    await mum.sees(/2 items/);
+    await mum.tap("Shop now"); // the nearest shop comes first
+    await mum.tap(/Not here/);
+    await mum.tap("Not available anywhere");
+    await mum.sees(/Nothing left at/);
+    await mum.back();
+    await mum.tap(/^1 Unavailable/);
+    await mum.sees(/^Milk/);
+    await mum.shot("unavailable");
+    await mum.back();
+  });
   await step("added and bought with no signal while someone else added it too", async () => {
     await kid.page.context().setOffline(true);
     await put(kid, "Ghee", h.shops[0]);
@@ -199,6 +220,17 @@ async function family(browser, code) {
     await mum.tab(/Home Stock/);
     await mum.sees(/Ghee/);
     await mum.shot("same-item-offline");
+  });
+  await step("something in stock at home is pointed out, and can still be added", async () => {
+    await kid.tab(/Stores/);
+    await kid.tap("Add item");
+    await kid.type("What do you need?", "Bread");
+    await kid.sees(/Already In Stock at Home.*Bought by (you|Kid)/);
+    await kid.shot("in-stock");
+    await kid.tap("More stores");
+    await kid.tap(new RegExp(h.shops[1]));
+    await kid.tap("Add to list");
+    await kid.sees(/Added Bread to/);
   });
   await step("the activity list says who did what", async () => {
     await mum.tap(/^Activity/);
