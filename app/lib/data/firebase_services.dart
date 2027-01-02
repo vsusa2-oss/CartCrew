@@ -225,6 +225,11 @@ class FirebaseApi implements Api {
   }
 
   @override
+  Future<List<Product>> searchProducts(String text) async => [
+    for (final p in (await _call('searchProducts', {'text': text}))['products']! as List) Product.fromJson((p as Map).cast<String, Object?>()),
+  ];
+
+  @override
   Future<Plan> planItems(String text) async {
     final r = await _call('planItems', {'text': text});
     return (items: [for (final i in r['items']! as List) PlannedItem.fromJson((i as Map).cast<String, Object?>())], question: r['question'] as String?);

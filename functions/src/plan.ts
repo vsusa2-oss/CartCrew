@@ -45,10 +45,8 @@ export async function gemini(rules: string, input: object, schema: object, more:
   return JSON.parse(parts.filter((p: any) => !p.thought).map((p: any) => p.text ?? "").join(""));
 }
 
-/** Turns "butter chicken and a denim jacket" into things to buy, each with stores likely to sell it. Changes nothing: the person confirms first. */
-export const planItems = onCall({ secrets: [PLACES_API_KEY], timeoutSeconds: 60 }, async (req) => {
-  const uid = requireUid(req), said = requireString(req.data?.text, "text", 2, 1000);
-  await rateLimit(`plan:${uid}`, 60, HOUR); // each one costs a little
+/** The open home's own stores and those near it, with a numbered line about each for Gemini. */
+export async function shopsFor(uid: string) {
   const hid = (await db.doc(`users/${uid}`).get()).get("householdId") as string | undefined;
   const home = hid ? await household(hid).get() : null;
   const country = home?.get("country") ?? "US";
@@ -64,9 +62,17 @@ export const planItems = onCall({ secrets: [PLACES_API_KEY], timeoutSeconds: 60 
     ...near.filter((s) => !known.has(s.placeId) && !known.has(normalize(s.name))),
   ];
   const label = (s: (typeof stores)[number], i: number) => `${i}: ${s.name} (${s.category}${s.distanceMeters == null ? "" : `, ${(s.distanceMeters / 1000).toFixed(1)} km`}${"id" in s ? ", ours" : ""})`;
+  return { country, stores, labels: stores.map(label) };
+}
+
+/** Turns "butter chicken and a denim jacket" into things to buy, each with stores likely to sell it. Changes nothing: the person confirms first. */
+export const planItems = onCall({ secrets: [PLACES_API_KEY], timeoutSeconds: 60 }, async (req) => {
+  const uid = requireUid(req), said = requireString(req.data?.text, "text", 2, 1000);
+  await rateLimit(`plan:${uid}`, 60, HOUR); // each one costs a little
+  const { country, stores, labels } = await shopsFor(uid);
   let found;
   try {
-    found = Answer.parse(await gemini(RULES, { country, stores: stores.map(label), said }, SCHEMA));
+    found = Answer.parse(await gemini(RULES, { country, stores: labels, said }, SCHEMA));
   } catch (e) {
     logger.error("Item lookup failed", { error: String(e) });
     throw new HttpsError("unavailable", "We couldn't look up ingredients and stores just now.");

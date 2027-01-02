@@ -52,6 +52,7 @@ abstract interface class Api {
   Future<List<NearbyStore>> nearbyStores({required Country country, String? postalCode, double? lat, double? lng});
   /// Turns a dish into ingredients, finds likely stores, and asks about what made no sense. Nothing is added until the person agrees.
   Future<Plan> planItems(String text);
+  Future<List<Product>> searchProducts(String text);
   /// Finds generic pictures for these names and saves them under `pictures/`.
   Future<void> findPictures(List<String> names);
 

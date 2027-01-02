@@ -24,6 +24,11 @@ gcloud logging read 'resource.labels.service_name=("getnearbystores" OR "planite
 N=(Rice Biryani Shoes 'Denim jacket' Clothes Paneer 'Garam masala' Milk 'Toilet paper' Paracetamol 'AA batteries' 'Kala chana' Coriander Atta 'Dish soap' 'T-shirt')
 curl -sS -m 130 "https://us-central1-$P.cloudfunctions.net/findPictures" -H "Authorization: Bearer $S" -H 'Content-Type: application/json' \
   -d "$(jq -cn '{data:{names:$ARGS.positional}}' --args "${N[@]}")" | jq -c '.result // .'
+echo 'Product search, for an account without a home, so without shops:'
+for q in banana milk cloth 'denim jacket' medicine 'toor dal' Crocin asdfgh; do
+  curl -sS -m 70 "https://us-central1-$P.cloudfunctions.net/searchProducts" -H "Authorization: Bearer $S" -H 'Content-Type: application/json' -d "$(jq -n --arg t "$q" '{data:{text:$t}}')" \
+    | jq -r --arg q "$q" '"== \($q)", (if .result then .result.products[] | "\(.name) | \(.category) | \(.details) | \(.units | join(", ")) | \(.sizes | join(", "))" else "failed: \(.)" end)' || echo "== $q: no answer"
+done
 echo 'Where things stand in a shop:'
 G=(Tomatoes Coriander 'Coriander powder' Bhindi 'Curry leaves' Lemons Bananas 'Toor dal' 'Basmati rice' 'Chia seeds' 'Kala chana' Atta Besan Milk Eggs Paneer Dahi Ghee 'Almond milk' 'Coconut milk' 'Chicken thighs' Salmon Naan
   Pasta Maggi 'Olive oil' 'Garam masala' Jaggery 'Peanut butter' 'Haldiram bhujia' Crisps 'Apple juice' Chai 'Ice cream' 'Frozen peas' 'Toilet paper' 'Dish soap' Paracetamol Nappies 'Cat food' 'Denim jacket' 'AA batteries' 'दूध' Asdfgh)

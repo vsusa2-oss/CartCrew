@@ -6,6 +6,7 @@ import '../data/app_state.dart';
 import '../data/models.dart';
 import 'delete.dart';
 import 'item_picture.dart';
+import 'product_results.dart';
 import 'quick_add.dart';
 import 'stores_tab.dart';
 import 'widgets.dart';
@@ -127,7 +128,7 @@ class _SearchScreenState extends State<SearchScreen> {
         title: TextField(
           controller: _text, autofocus: true, textInputAction: TextInputAction.search,
           decoration: InputDecoration(
-            hintText: 'Search lists and home stock', border: InputBorder.none, enabledBorder: InputBorder.none, filled: false,
+            hintText: 'Search for a product', border: InputBorder.none, enabledBorder: InputBorder.none, filled: false,
             suffixIcon: _text.text.isEmpty ? null : IconButton(tooltip: 'Clear', icon: const Icon(Icons.close), onPressed: () {
               _text.clear();
               _typed('');
@@ -139,8 +140,8 @@ class _SearchScreenState extends State<SearchScreen> {
       ),
       body: ListView(children: [
         const ConnectionNotice(offlineText: "Offline — searching what's saved on this phone"),
-        if (_q.isNotEmpty && none && !busy)
-          EmptyState(icon: Icons.search_off, title: 'No matches', action: "Quick-Add '${tidy(_text.text)}'", onAction: () => openItemSheet(context, name: tidy(_text.text))),
+        if (_q.isEmpty) const EmptyState(icon: Icons.search, title: 'Type a product, such as banana, milk or denim jacket, to see the shops that sell it'),
+        if (!none) Padding(padding: const EdgeInsets.fromLTRB(16, 12, 16, 0), child: Semantics(container: true, header: true, child: Text('On your lists and at home', style: Theme.of(context).textTheme.titleLarge))),
         for (final i in open)
           row(
             of: i, status: StatusPill(i.status), who: app.namesOf(i.askedBy), action: 'Jump to store',
@@ -150,6 +151,11 @@ class _SearchScreenState extends State<SearchScreen> {
           row(of: s, status: const StatusPill(ItemStatus.bought, label: 'In stock'), who: app.nameOf(s.lastBoughtBy), action: 'Restock', onAction: () => _restock(context, s)),
         for (final i in archived)
           row(of: i, status: StatusPill(i.status), who: app.nameOf(i.boughtBy ?? i.addedBy), action: 'Restock', onAction: () => addAgain(i)),
+        if (_q.length >= 2) ...[
+          ProductResults(_q),
+          Center(child: TextButton.icon(icon: const Icon(Icons.add), label: Text("Quick-Add '${tidy(_text.text)}'"), onPressed: () => openItemSheet(context, name: tidy(_text.text)))),
+          const SizedBox(height: 24),
+        ],
       ]),
     );
   }

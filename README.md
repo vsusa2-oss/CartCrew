@@ -12,6 +12,7 @@ Everyone in the home sees the same list, live. Say "butter chicken" and CartCrew
 - **Add by voice or typing.** Name a dish to get its ingredients, or an item to get likely stores nearby. CartCrew asks when it isn't sure what you meant.
 - **A picture for each item**, so the right thing is easy to spot.
 - **Similar things together.** Each shop's list is grouped the way a shop is: vegetables, then rice, dal and lentils, then milk and eggs, and so on.
+- **Search a product in every shop.** Type banana, denim jacket or medicine, see the nearby shops that usually sell it, and add 2 pieces, 300 g or 1 tube. No prices or stock levels, because shops don't share them.
 - **Delete** one item, several, or the whole list.
 - **More than one home.** Belong to up to five, each with its own address, shops, lists and family.
 - **Works offline** and catches up when the connection returns.

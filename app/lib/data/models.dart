@@ -258,12 +258,28 @@ class LikelyStore {
   LikelyStore.fromJson(Json d)
     : id = d['id'] as String?,
       name = d['name'] as String,
+      category = d['category'] as String? ?? 'store',
       distanceMeters = (d['distanceMeters'] as num?)?.toInt(),
       nearby = d['id'] == null ? NearbyStore.fromJson(d) : null;
   final String? id;
-  final String name;
+  final String name, category;
   final int? distanceMeters;
   final NearbyStore? nearby;
+}
+
+/// Something found by searchProducts, with the stores that usually sell it.
+class Product {
+  Product.fromJson(Json d)
+    : name = d['name'] as String,
+      details = d['details'] as String? ?? '',
+      category = Category.values.asNameMap()[d['category']] ?? Category.other,
+      units = (d['units'] as List? ?? const []).cast<String>(),
+      sizes = (d['sizes'] as List? ?? const []).cast<String>(),
+      stores = [for (final s in d['stores'] as List) LikelyStore.fromJson((s as Map).cast<String, Object?>())];
+  final String name, details;
+  final Category category;
+  final List<String> units, sizes;
+  final List<LikelyStore> stores;
 }
 
 /// What planItems understood: an ingredient of [dish], or a thing on its own.

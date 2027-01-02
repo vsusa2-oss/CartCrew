@@ -194,6 +194,13 @@ class AppState extends ChangeNotifier {
     }
   }
 
+  /// Searches already made for the open home, so that going back to one is instant.
+  final _products = <String, List<Product>>{};
+  Future<List<Product>> products(String query) async {
+    final key = '${household?.id} ${household?.country.code} ${household?.postalCode} $query';
+    return _products[key] ??= await api.searchProducts(query);
+  }
+
   /// Similar things next to each other, as they stand in a shop.
   List<Item> byAisle(Iterable<Item> items) => items.toList()
     ..sort((a, b) {

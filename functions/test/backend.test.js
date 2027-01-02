@@ -336,6 +336,33 @@ test("similar things get an aisle once for everyone, and a bad answer is dropped
   } finally { globalThis.fetch = real; }
 });
 
+test("a product search lists every shop that sells it, the home's own first", async () => {
+  const hid = await home();
+  await db.doc(`households/${hid}/stores/desi`).set({ name: "Desi Bazaar", category: "store", source: "custom", openCount: 0 });
+  const real = globalThis.fetch; let asked, products;
+  google.token = async () => "test";
+  globalThis.fetch = async (url, init) => {
+    if (String(url).includes("nominatim")) return Response.json([{ lat: "30.57", lon: "-97.85" }]);
+    if (String(url).includes("overpass")) return Response.json({ elements: [
+      { type: "node", id: 1, lat: 30.64, lon: -97.85, tags: { name: "Ross", shop: "clothes" } }, { type: "node", id: 2, lat: 30.58, lon: -97.85, tags: { name: "Walmart", shop: "supermarket" } }] });
+    asked = JSON.parse(JSON.parse(init.body).contents[0].parts[0].text);
+    return products ? Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify({ products }) }] } }] }) : new Response("no", { status: 503 });
+  };
+  try {
+    products = [{ name: "bananas", category: "groceries", details: "Sold  loose", units: ["piece", "barrel", "lb", "lb"], stores: [1, 0, 1, 77] }, { name: "", category: "groceries", details: "", units: [], stores: [] }];
+    const r = await call("searchProducts", "ana", A, { text: "banana" });
+    assert.match(asked.stores[0], /Desi Bazaar .*ours/);
+    assert.ok(!JSON.stringify(asked).includes("78641"));
+    assert.equal(r.products.length, 1);
+    const { stores, ...p } = r.products[0];
+    assert.deepEqual(p, { name: "Bananas", category: "groceries", details: "Sold loose", units: ["piece", "lb"], sizes: [] });
+    assert.deepEqual(stores.map((s) => s.name), ["Desi Bazaar", "Walmart"]);
+    products = null;
+    await fails(call("searchProducts", "ana", A, { text: "banana" }), "unavailable");
+    await fails(call("searchProducts", "ana", A, { text: "x" }), "invalid-argument");
+  } finally { globalThis.fetch = real; }
+});
+
 test("a picture is made once for each thing, and misses are remembered for a week", async () => {
   const real = globalThis.fetch; let asks = 0, drawn = [], down = true;
   google.token = async () => "test";

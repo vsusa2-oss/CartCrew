@@ -9,6 +9,7 @@ import 'package:cartcrew/data/models.dart';
 import 'package:cartcrew/data/parse_items.dart';
 import 'package:cartcrew/ui/item_card.dart';
 import 'package:cartcrew/ui/phone_field.dart';
+import 'package:cartcrew/ui/product_results.dart';
 import 'package:cartcrew/ui/sign_in.dart';
 import 'package:cartcrew/ui/store_badge.dart';
 import 'package:cloud_firestore/cloud_firestore.dart' show Blob;
@@ -484,6 +485,44 @@ void main() {
     expect(find.text('Restock'), findsOneWidget);
     await type('saffron');
     expect(find.text("Quick-Add 'saffron'"), findsOneWidget);
+  });
+
+  testWidgets('a product shows at every shop that sells it, and is added in its own amounts', (t) async {
+    await open(t);
+    await tap(t, find.text('Search a product in every shop'));
+    Future<void> type(String q) async {
+      await t.enterText(find.byType(TextField), q);
+      await t.pump(const Duration(milliseconds: 250));
+      await t.pump(const Duration(milliseconds: 700));
+      await t.pumpAndSettle();
+    }
+
+    await type('banana');
+    for (final s in ['H-E-B', 'Costco', 'Target', 'Desi Bazaar', 'Walmart']) {
+      expect(find.textContaining('$s · '), findsOneWidget);
+    }
+    await tap(t, find.textContaining('Costco · '));
+    await tap(t, find.text('lb'));
+    await tap(t, find.byTooltip('More'));
+    await tap(t, find.text('Add 2 lb to Costco'));
+    expect([named('Bananas').storeId, named('Bananas').qty], ['costco', '2 lb']);
+    await tap(t, find.textContaining('Walmart · '));
+    await tap(t, find.text('Add 1 piece to Walmart'));
+    expect(find.text('Already on another list'), findsOneWidget);
+    await tap(t, find.text('Buy it at both'));
+    expect(app.listed('Bananas').map((i) => app.storeName(i.storeId)).toSet(), {'Costco', 'Walmart'});
+    await type('denim jacket');
+    expect(find.textContaining('Ross Dress for Less · '), findsOneWidget);
+    expect(find.textContaining('CVS'), findsNothing);
+    await type('medicine');
+    expect(find.textContaining('CVS Pharmacy · '), findsOneWidget);
+    expect(find.textContaining('Ross'), findsNothing);
+    await type('zzz');
+    expect(find.textContaining("We don't know a shop"), findsOneWidget);
+  });
+
+  test('amounts read naturally', () {
+    expect([amountText(200, 'g'), amountText(1, 'tube'), amountText(10, 'piece'), amountText(3, 'loaf'), amountText(2, 'box'), amountText(1.5, 'kg')], ['200 g', '1 tube', '10 pieces', '3 loaves', '2 boxes', '1.5 kg']);
   });
 
   testWidgets('edit sends only changed fields', (t) async {

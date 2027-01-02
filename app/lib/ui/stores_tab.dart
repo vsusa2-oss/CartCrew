@@ -9,6 +9,7 @@ import 'delete.dart';
 import 'item_card.dart';
 import 'quick_add.dart';
 import 'theme.dart';
+import 'stock_and_search.dart';
 import 'store_badge.dart';
 import 'widgets.dart';
 
@@ -38,6 +39,14 @@ class StoresTab extends StatelessWidget {
     );
     return ListView(padding: const EdgeInsets.only(bottom: 96), children: [
       const ConnectionNotice(),
+      Padding(
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+        child: OutlinedButton.icon(
+          style: OutlinedButton.styleFrom(alignment: Alignment.centerLeft, backgroundColor: Theme.of(context).colorScheme.surfaceContainerLowest),
+          icon: const Icon(Icons.search), label: const Text('Search a product in every shop'),
+          onPressed: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => const SearchScreen())),
+        ),
+      ),
       if (app.loading) const Skeleton(tiles: true) else ...[
         Padding(
           padding: const EdgeInsets.all(16),

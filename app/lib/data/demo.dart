@@ -175,6 +175,34 @@ class DemoApi implements Api {
 
   /// A few fixed answers. The real app asks Gemini on the server.
   @override
+  Future<List<Product>> searchProducts(String text) async {
+    Json own(String id, String name, int meters) => {'id': id, 'name': name, 'distanceMeters': meters};
+    Json near(String name, String category, int meters) => {'placeId': 'demo_$name', 'name': name, 'category': category, 'source': 'custom', 'distanceMeters': meters, 'lat': 30.5, 'lng': -97.8};
+    final heb = own('heb', 'H-E-B', 2900), costco = own('costco', 'Costco', 6760), target = own('target', 'Target', 7100), desi = own('desi', 'Desi Bazaar', 9800), cvs = own('cvs', 'CVS Pharmacy', 1770);
+    final walmart = near('Walmart', 'supermarket', 4200), walgreens = near('Walgreens', 'pharmacy', 1900), ross = near('Ross Dress for Less', 'clothes', 5400);
+    final food = [heb, costco, target, desi, walmart], clothes = [target, walmart, ross], medicine = [cvs, heb, target, walgreens, walmart];
+    Product p(String name, String category, String details, List<String> units, List<Json> stores, [List<String> sizes = const []]) =>
+        Product.fromJson({'name': name, 'category': category, 'details': details, 'units': units, 'sizes': sizes, 'stores': stores});
+    final said = normalize(text);
+    return [
+      if (said.startsWith('banana')) p('Bananas', 'groceries', 'Sold loose or as a bunch of 5 to 7', ['piece', 'bunch', 'lb'], food),
+      if (said == 'milk') ...[
+        p('Milk', 'groceries', 'Fresh, in a jug or carton', ['gallon', 'half gallon', 'carton'], food), p('Whole milk', 'groceries', 'Full fat, best for chai and curd', ['gallon', 'half gallon'], food),
+        p('Almond milk', 'groceries', 'Dairy free, sweetened or unsweetened', ['carton'], [heb, costco, target, walmart]),
+      ],
+      if (said.startsWith('cloth')) ...[
+        p('T-shirt', 'clothing', 'Short sleeves, plain or printed', ['piece', 'pack'], clothes, ['S', 'M', 'L', 'XL']), p('Jeans', 'clothing', 'Sold by waist and length', ['pair'], clothes, ['30', '32', '34', '36']),
+      ],
+      if (said == 'denim jacket') p('Denim jacket', 'clothing', 'Button front, usually cotton', ['piece'], clothes, ['S', 'M', 'L', 'XL']),
+      if (said == 'medicine') ...[
+        p('Pain reliever', 'pharmacy', 'Tablets, capsules or liquid', ['box', 'bottle', 'strip'], medicine), p('Cough syrup', 'pharmacy', 'Liquid in a bottle', ['bottle'], medicine),
+        p('Antiseptic cream', 'pharmacy', 'Cream in a tube', ['tube'], medicine),
+      ],
+    ];
+  }
+
+  /// A few fixed answers. The real app asks Gemini on the server.
+  @override
   Future<Plan> planItems(String text) async {
     final said = normalize(text);
     if (said.contains('sorry')) return (items: <PlannedItem>[], question: "That doesn't sound like something to buy. What do you need?");
